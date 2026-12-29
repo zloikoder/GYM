@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Дневник тренировок</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- Верхняя панель -->
+    <header id="topbar" class="topbar">
+      <button id="topbar-back" class="icon-btn topbar-back hidden" type="button" aria-label="Назад">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+      <h1 id="topbar-title" class="topbar-title">Тренировки</h1>
+      <div id="topbar-right" class="topbar-right"></div>
+    </header>
+
+    <!-- Основной контент -->
+    <main id="main-content" class="main-content">
+      <!-- 1. Экран «Календарь» -->
+      <section id="screen-calendar" class="screen active" aria-label="Календарь тренировок">
+        <div id="draft-banner" class="draft-banner hidden">
+          <div class="draft-banner-info">
+            <span class="draft-badge">Черновик</span>
+            <p id="draft-banner-text" class="draft-banner-text">Незавершённая тренировка</p>
+          </div>
+          <div class="draft-banner-actions">
+            <button id="draft-resume-btn" class="btn btn-primary btn-sm" type="button">Продолжить</button>
+            <button id="draft-discard-btn" class="icon-btn icon-btn-subtle" type="button" aria-label="Удалить черновик">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="workouts-list" class="workouts-list"></div>
+
+        <div id="calendar-empty" class="empty-state hidden">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6.5 6.5h11"></path>
+              <path d="M6.5 17.5h11"></path>
+              <rect x="3" y="8" width="3.5" height="8" rx="1"></rect>
+              <rect x="17.5" y="8" width="3.5" height="8" rx="1"></rect>
+              <line x1="6.5" y1="12" x2="17.5" y2="12"></line>
+            </svg>
+          </div>
+          <h2 class="empty-title">Пока нет тренировок</h2>
+          <p class="empty-desc">Записывайте рабочие веса и повторения, чтобы видеть прогресс от тренировки к тренировке.</p>
+          <button id="empty-create-btn" class="btn btn-primary" type="button">Создать первую тренировку</button>
+        </div>
+      </section>
+
+      <!-- 1.1. Экран подробного просмотра тренировки -->
+      <section id="screen-detail" class="screen" aria-label="Детали тренировки">
+        <div id="detail-content" class="detail-content"></div>
+      </section>
+
+      <!-- 2. Экран «Упражнения» -->
+      <section id="screen-exercises" class="screen" aria-label="Справочник упражнений">
+        <div class="search-row">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="exercise-search" class="input search-input" type="search" placeholder="Поиск упражнения..." autocomplete="off" />
+          </div>
+          <button id="add-exercise-btn" class="btn btn-primary btn-square" type="button" aria-label="Добавить упражнение">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+
+        <div id="exercises-list" class="exercises-list"></div>
+
+        <div id="exercises-empty" class="empty-state hidden">
+          <h2 class="empty-title">Список пуст</h2>
+          <p id="exercises-empty-desc" class="empty-desc">Добавьте свои упражнения — их можно будет быстро выбирать в тренировках.</p>
+          <button id="empty-add-exercise-btn" class="btn btn-primary" type="button">+ Добавить упражнение</button>
+        </div>
+      </section>
+
+      <!-- 3. Экран «Создание / редактирование тренировки» -->
+      <section id="screen-editor" class="screen" aria-label="Редактор тренировки">
+        <div class="card editor-meta">
+          <div class="field-group">
+            <label class="field-label" for="editor-date">Дата</label>
+            <input id="editor-date" class="input" type="date" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="editor-title">Название тренировки</label>
+            <input id="editor-title" class="input" type="text" placeholder="Например: Грудь / Трицепс" maxlength="80" autocomplete="off" />
+          </div>
+        </div>
+
+        <div id="editor-exercises" class="editor-exercises"></div>
+
+        <button id="add-workout-exercise-btn" class="btn btn-outline btn-block add-exercise-trigger" type="button">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Добавить упражнение</span>
+        </button>
+
+        <!-- Кнопка сохранения (фоллбэк для браузера, скрывается когда активна Telegram MainButton) -->
+        <div id="editor-save-wrap" class="editor-save-wrap">
+          <button id="editor-save-btn" class="btn btn-primary btn-block btn-lg" type="button">Сохранить тренировку</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Нижняя панель навигации -->
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Основная навигация">
+      <button class="nav-item active" type="button" data-nav="calendar">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+        </svg>
+        <span>Календарь</span>
+      </button>
+
+      <button class="nav-item nav-item-accent" type="button" data-nav="editor">
+        <span class="nav-accent-pill">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Тренировка</span>
+        </span>
+      </button>
+
+      <button class="nav-item" type="button" data-nav="exercises">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6.5 6.5h11"></path>
+          <path d="M6.5 17.5h11"></path>
+          <rect x="3" y="8" width="3.5" height="8" rx="1"></rect>
+          <rect x="17.5" y="8" width="3.5" height="8" rx="1"></rect>
+          <line x1="6.5" y1="12" x2="17.5" y2="12"></line>
+        </svg>
+        <span>Упражнения</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Модалка: выбор упражнения для тренировки -->
+  <div id="modal-picker" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="picker-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-handle"></div>
+      <div class="modal-header">
+        <h2 id="picker-modal-title" class="modal-title">Выбрать упражнение</h2>
+        <button class="icon-btn modal-close" type="button" data-close-modal="modal-picker" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input id="picker-search" class="input search-input" type="search" placeholder="Найти или создать новое..." autocomplete="off" />
+        </div>
+
+        <button id="picker-create-btn" class="btn btn-primary btn-block picker-create-btn hidden" type="button"></button>
+
+        <div id="picker-list" class="picker-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка: история упражнения -->
+  <div id="modal-history" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="history-title">
+    <div class="modal-sheet">
+      <div class="modal-handle"></div>
+      <div class="modal-header">
+        <h2 id="history-title" class="modal-title">История упражнения</h2>
+        <button class="icon-btn modal-close" type="button" data-close-modal="modal-history" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="history-list" class="history-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка: универсальный диалог (создание / переименование / подтверждение) -->
+  <div id="modal-dialog" class="modal-overlay modal-center hidden" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <div class="dialog-box">
+      <h2 id="dialog-title" class="dialog-title">Заголовок</h2>
+      <p id="dialog-message" class="dialog-message hidden"></p>
+      <div id="dialog-input-wrap" class="dialog-input-wrap hidden">
+        <input id="dialog-input" class="input" type="text" maxlength="80" autocomplete="off" />
+      </div>
+      <div class="dialog-actions">
+        <button id="dialog-cancel" class="btn btn-secondary" type="button">Отмена</button>
+        <button id="dialog-confirm" class="btn btn-primary" type="button">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Тост-уведомление -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
