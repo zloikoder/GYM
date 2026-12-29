@@ -8,43 +8,53 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <!-- Входной экран выбора -->
   <div id="entry-screen" class="entry-screen hidden" role="dialog" aria-modal="true" aria-label="Выбор при входе">
-    <button id="entry-card-alt" class="entry-card entry-card-left" type="button" data-entry-choice="alt">
-      <img id="entry-img-alt" class="entry-card-img" src="assets/alt_1.jpg" alt="Альтушка" />
-      <div class="entry-card-fallback" aria-hidden="true">
-        <div class="entry-fallback-icon">
-          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="3"></rect>
-            <circle cx="8.5" cy="8.5" r="1.5"></circle>
-            <polyline points="21 15 16 10 5 21"></polyline>
-          </svg>
+    <div class="entry-grid">
+      <button id="entry-card-alt" class="entry-card entry-card-left" type="button" data-entry-choice="alt">
+        <div class="entry-card-media">
+          <img id="entry-bg-alt" class="entry-card-blur-bg" src="assets/alt_1.jpg" alt="" aria-hidden="true" />
+          <img id="entry-img-alt" class="entry-card-img" src="assets/alt_1.jpg" alt="Альтушка" />
+          <div class="entry-card-fallback" aria-hidden="true">
+            <div class="entry-fallback-icon">
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <polyline points="21 15 16 10 5 21"></polyline>
+              </svg>
+            </div>
+            <span id="entry-fallback-path-alt" class="entry-fallback-path">assets/alt_1.jpg</span>
+          </div>
         </div>
-        <span id="entry-fallback-path-alt" class="entry-fallback-path">assets/alt_1.jpg</span>
-      </div>
-      <div class="entry-card-scrim" aria-hidden="true"></div>
-      <span class="entry-card-label">Альтушка</span>
-    </button>
+        <div class="entry-card-footer">
+          <span class="entry-card-label">Альтушка</span>
+        </div>
+      </button>
 
-    <button id="entry-card-gryaz" class="entry-card entry-card-right" type="button" data-entry-choice="gryaz">
-      <img id="entry-img-gryaz" class="entry-card-img" src="assets/gryaz_1.jpg" alt="Грязнулька" />
-      <div class="entry-card-fallback" aria-hidden="true">
-        <div class="entry-fallback-icon">
-          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="3"></rect>
-            <circle cx="8.5" cy="8.5" r="1.5"></circle>
-            <polyline points="21 15 16 10 5 21"></polyline>
-          </svg>
+      <button id="entry-card-gryaz" class="entry-card entry-card-right" type="button" data-entry-choice="gryaz">
+        <div class="entry-card-media">
+          <img id="entry-bg-gryaz" class="entry-card-blur-bg" src="assets/gryaz_1.jpg" alt="" aria-hidden="true" />
+          <img id="entry-img-gryaz" class="entry-card-img" src="assets/gryaz_1.jpg" alt="Грязнулька" />
+          <div class="entry-card-fallback" aria-hidden="true">
+            <div class="entry-fallback-icon">
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <polyline points="21 15 16 10 5 21"></polyline>
+              </svg>
+            </div>
+            <span id="entry-fallback-path-gryaz" class="entry-fallback-path">assets/gryaz_1.jpg</span>
+          </div>
         </div>
-        <span id="entry-fallback-path-gryaz" class="entry-fallback-path">assets/gryaz_1.jpg</span>
-      </div>
-      <div class="entry-card-scrim" aria-hidden="true"></div>
-      <span class="entry-card-label">Грязнулька</span>
-    </button>
+        <div class="entry-card-footer">
+          <span class="entry-card-label">Грязнулька</span>
+        </div>
+      </button>
+    </div>
   </div>
 
   <div id="app" class="app">

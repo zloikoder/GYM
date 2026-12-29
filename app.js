@@ -2,7 +2,7 @@
   'use strict';
 
   // === Версия приложения ===
-  const APP_VERSION = 'v1.5';
+  const APP_VERSION = 'v1.6';
 
   // === Базовые мышечные группы ===
   const MUSCLE_GROUPS = [
@@ -296,6 +296,8 @@
     entryScreen: document.getElementById('entry-screen'),
     entryCardAlt: document.getElementById('entry-card-alt'),
     entryCardGryaz: document.getElementById('entry-card-gryaz'),
+    entryBgAlt: document.getElementById('entry-bg-alt'),
+    entryBgGryaz: document.getElementById('entry-bg-gryaz'),
     entryImgAlt: document.getElementById('entry-img-alt'),
     entryImgGryaz: document.getElementById('entry-img-gryaz'),
     entryFallbackPathAlt: document.getElementById('entry-fallback-path-alt'),
@@ -2660,6 +2662,12 @@
 
     dom.entryFallbackPathAlt.textContent = altSrc;
     dom.entryFallbackPathGryaz.textContent = gryazSrc;
+    if (dom.entryBgAlt && dom.entryBgAlt.getAttribute('src') !== altSrc) {
+      dom.entryBgAlt.setAttribute('src', altSrc);
+    }
+    if (dom.entryBgGryaz && dom.entryBgGryaz.getAttribute('src') !== gryazSrc) {
+      dom.entryBgGryaz.setAttribute('src', gryazSrc);
+    }
     bindImageFallback(dom.entryImgAlt, dom.entryCardAlt, altSrc);
     bindImageFallback(dom.entryImgGryaz, dom.entryCardGryaz, gryazSrc);
   }
