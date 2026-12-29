@@ -42,6 +42,40 @@
           </div>
         </div>
 
+        <!-- Карточка «Итоги месяца» -->
+        <div id="month-summary-card" class="card month-summary-card">
+          <div class="month-summary-header">
+            <span class="month-summary-title">Итоги месяца</span>
+            <div class="month-switcher">
+              <button id="summary-prev-month" class="month-nav-btn" type="button" aria-label="Предыдущий месяц">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+              </button>
+              <span id="summary-month-label" class="month-label"></span>
+              <button id="summary-next-month" class="month-nav-btn" type="button" aria-label="Следующий месяц">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="month-stats-grid">
+            <div class="month-stat-item">
+              <span id="summary-workouts-count" class="month-stat-value">0</span>
+              <span class="month-stat-label">Тренировки</span>
+            </div>
+            <div class="month-stat-item">
+              <span id="summary-sets-count" class="month-stat-value">0</span>
+              <span class="month-stat-label">Подходы</span>
+            </div>
+            <div class="month-stat-item">
+              <span id="summary-tonnage" class="month-stat-value">0 кг</span>
+              <span class="month-stat-label">Тоннаж</span>
+            </div>
+          </div>
+        </div>
+
         <div id="workouts-list" class="workouts-list"></div>
 
         <div id="calendar-empty" class="empty-state hidden">
@@ -100,8 +134,16 @@
       <section id="screen-editor" class="screen" aria-label="Редактор тренировки">
         <div class="card editor-meta">
           <div class="field-group">
-            <label class="field-label" for="editor-date">Дата</label>
-            <input id="editor-date" class="input" type="date" />
+            <label class="field-label" for="editor-date-btn">Дата</label>
+            <button id="editor-date-btn" class="input custom-picker-trigger" type="button" aria-haspopup="dialog">
+              <span id="editor-date-value" class="custom-picker-value"></span>
+              <svg class="picker-trigger-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+              </svg>
+            </button>
           </div>
           <div class="field-group">
             <label class="field-label" for="editor-title">Название тренировки</label>
@@ -211,8 +253,13 @@
 
         <div id="picker-create-wrap" class="picker-create-wrap hidden">
           <div class="field-group">
-            <label class="field-label" for="picker-create-group">Группа мышц для нового упражнения</label>
-            <select id="picker-create-group" class="input select-input"></select>
+            <label class="field-label" for="picker-create-group-btn">Группа мышц для нового упражнения</label>
+            <button id="picker-create-group-btn" class="input custom-picker-trigger" type="button" aria-haspopup="listbox">
+              <span id="picker-create-group-value" class="custom-picker-value">Другое</span>
+              <svg class="picker-trigger-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
           </div>
           <button id="picker-create-btn" class="btn btn-primary btn-block picker-create-btn" type="button"></button>
         </div>
@@ -251,12 +298,78 @@
         <input id="dialog-input" class="input" type="text" maxlength="80" autocomplete="off" />
       </div>
       <div id="dialog-select-wrap" class="dialog-select-wrap hidden">
-        <label id="dialog-select-label" class="field-label" for="dialog-select">Мышечная группа</label>
-        <select id="dialog-select" class="input select-input"></select>
+        <label id="dialog-select-label" class="field-label" for="dialog-group-btn">Мышечная группа</label>
+        <button id="dialog-group-btn" class="input custom-picker-trigger" type="button" aria-haspopup="listbox">
+          <span id="dialog-group-value" class="custom-picker-value">Другое</span>
+          <svg class="picker-trigger-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
       </div>
       <div class="dialog-actions">
         <button id="dialog-cancel" class="btn btn-cancel" type="button">Отмена</button>
         <button id="dialog-confirm" class="btn btn-primary" type="button">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка (bottom sheet): кастомный выбор мышечной группы -->
+  <div id="modal-group-picker" class="modal-overlay modal-top-layer hidden" role="dialog" aria-modal="true" aria-labelledby="group-picker-title">
+    <div class="modal-sheet">
+      <div class="modal-handle"></div>
+      <div class="modal-header">
+        <button class="back-btn" type="button" data-close-modal="modal-group-picker" aria-label="Назад">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Назад</span>
+        </button>
+        <h2 id="group-picker-title" class="modal-title">Мышечная группа</h2>
+      </div>
+      <div class="modal-body">
+        <div id="group-picker-list" class="group-picker-list" role="listbox"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка: кастомный календарь выбора даты -->
+  <div id="modal-date-picker" class="modal-overlay modal-center modal-date-layer hidden" role="dialog" aria-modal="true" aria-labelledby="date-picker-title">
+    <div class="dialog-box calendar-modal-box">
+      <div class="cal-modal-top">
+        <h2 id="date-picker-title" class="dialog-title cal-modal-heading">Выбор даты</h2>
+        <button class="icon-btn icon-btn-subtle" type="button" data-close-modal="modal-date-picker" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="cal-nav-row">
+        <button id="cal-prev-month" class="month-nav-btn" type="button" aria-label="Предыдущий месяц">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <span id="cal-month-label" class="cal-month-label"></span>
+        <button id="cal-next-month" class="month-nav-btn" type="button" aria-label="Следующий месяц">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+      <div class="cal-weekdays">
+        <span>Пн</span>
+        <span>Вт</span>
+        <span>Ср</span>
+        <span>Чт</span>
+        <span>Пт</span>
+        <span>Сб</span>
+        <span>Вс</span>
+      </div>
+      <div id="cal-days-grid" class="cal-days-grid"></div>
+      <div class="cal-actions">
+        <button id="cal-cancel-btn" class="btn btn-cancel" type="button" data-close-modal="modal-date-picker">Отмена</button>
+        <button id="cal-today-btn" class="btn btn-primary" type="button">Сегодня</button>
       </div>
     </div>
   </div>

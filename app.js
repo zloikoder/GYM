@@ -2,7 +2,7 @@
   'use strict';
 
   // === Версия приложения ===
-  const APP_VERSION = 'v1.1';
+  const APP_VERSION = 'v1.2';
 
   // === Базовые мышечные группы ===
   const MUSCLE_GROUPS = [
@@ -16,6 +16,21 @@
     'Другое',
   ];
   const DEFAULT_MUSCLE_GROUP = 'Другое';
+
+  const MONTH_NAMES = [
+    'Январь',
+    'Февраль',
+    'Март',
+    'Апрель',
+    'Май',
+    'Июнь',
+    'Июль',
+    'Август',
+    'Сентябрь',
+    'Октябрь',
+    'Ноябрь',
+    'Декабрь',
+  ];
 
   // === Фиксированные цвета для системной обвязки Telegram ===
   const THEME_COLORS = {
@@ -32,9 +47,17 @@
     DRAFT: 'gym_tracker_draft_v1',
   };
 
+  // === Пороги свайпов ===
+  const SWIPE_MIN_DISTANCE = 60;
+  const SWIPE_HORIZONTAL_RATIO = 1.5;
+  const EDGE_SWIPE_ZONE = 64;
+  const MODAL_CLOSE_ANIM_MS = 180;
+
   // === Инициализация Telegram WebApp SDK ===
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   const isTelegramEnv = Boolean(tg && tg.initData && tg.initData.length > 0);
+
+  const nowInit = new Date();
 
   // === Состояние приложения ===
   const state = {
@@ -45,14 +68,25 @@
     workouts: [],
     exerciseSearch: '',
     pickerSearch: '',
+    pickerCreateGroup: DEFAULT_MUSCLE_GROUP,
+    dialogSelectedGroup: DEFAULT_MUSCLE_GROUP,
+    summaryYear: nowInit.getFullYear(),
+    summaryMonth: nowInit.getMonth(), // 0-11
+    datePickerYear: nowInit.getFullYear(),
+    datePickerMonth: nowInit.getMonth(),
+    datePickerSelected: getTodayISO(),
     editor: null, // { id, date, title, exercises: [{ uid, exerciseId, exerciseName, sets: [{ weight, reps }] }] }
     expandedUids: new Set(),
     expandedGroups: new Set(),
     expandedPickerGroups: new Set(),
-    activeModal: null, // 'modal-copy-workout' | 'modal-picker' | 'modal-history' | 'modal-dialog' | null
+    modalStack: [], // стек открытых модалок: ['modal-picker', 'modal-group-picker', ...]
     dialogResolve: null,
     dialogMode: 'confirm', // 'confirm' | 'prompt' | 'exercise'
+    groupPickerResolve: null,
   };
+
+  const modalCloseTimers = new Map();
+  let swipeState = null;
 
   // === Кэш DOM-элементов ===
   const dom = {
@@ -70,11 +104,17 @@
       editor: document.getElementById('screen-editor'),
     },
 
-    // Календарь
+    // Календарь и итоги месяца
     draftBanner: document.getElementById('draft-banner'),
     draftBannerText: document.getElementById('draft-banner-text'),
     draftResumeBtn: document.getElementById('draft-resume-btn'),
     draftDiscardBtn: document.getElementById('draft-discard-btn'),
+    summaryPrevMonth: document.getElementById('summary-prev-month'),
+    summaryNextMonth: document.getElementById('summary-next-month'),
+    summaryMonthLabel: document.getElementById('summary-month-label'),
+    summaryWorkoutsCount: document.getElementById('summary-workouts-count'),
+    summarySetsCount: document.getElementById('summary-sets-count'),
+    summaryTonnage: document.getElementById('summary-tonnage'),
     workoutsList: document.getElementById('workouts-list'),
     calendarEmpty: document.getElementById('calendar-empty'),
     emptyCreateBtn: document.getElementById('empty-create-btn'),
@@ -91,7 +131,8 @@
     emptyAddExerciseBtn: document.getElementById('empty-add-exercise-btn'),
 
     // Редактор
-    editorDate: document.getElementById('editor-date'),
+    editorDateBtn: document.getElementById('editor-date-btn'),
+    editorDateValue: document.getElementById('editor-date-value'),
     editorTitle: document.getElementById('editor-title'),
     copyWorkoutBtn: document.getElementById('copy-workout-btn'),
     editorExercises: document.getElementById('editor-exercises'),
@@ -107,7 +148,8 @@
     modalPicker: document.getElementById('modal-picker'),
     pickerSearch: document.getElementById('picker-search'),
     pickerCreateWrap: document.getElementById('picker-create-wrap'),
-    pickerCreateGroup: document.getElementById('picker-create-group'),
+    pickerCreateGroupBtn: document.getElementById('picker-create-group-btn'),
+    pickerCreateGroupValue: document.getElementById('picker-create-group-value'),
     pickerCreateBtn: document.getElementById('picker-create-btn'),
     pickerList: document.getElementById('picker-list'),
 
@@ -124,9 +166,22 @@
     dialogInputLabel: document.getElementById('dialog-input-label'),
     dialogInput: document.getElementById('dialog-input'),
     dialogSelectWrap: document.getElementById('dialog-select-wrap'),
-    dialogSelect: document.getElementById('dialog-select'),
+    dialogGroupBtn: document.getElementById('dialog-group-btn'),
+    dialogGroupValue: document.getElementById('dialog-group-value'),
     dialogCancel: document.getElementById('dialog-cancel'),
     dialogConfirm: document.getElementById('dialog-confirm'),
+
+    // Кастомный bottom sheet выбора группы мышц
+    modalGroupPicker: document.getElementById('modal-group-picker'),
+    groupPickerList: document.getElementById('group-picker-list'),
+
+    // Кастомный календарь выбора даты
+    modalDatePicker: document.getElementById('modal-date-picker'),
+    calPrevMonth: document.getElementById('cal-prev-month'),
+    calNextMonth: document.getElementById('cal-next-month'),
+    calMonthLabel: document.getElementById('cal-month-label'),
+    calDaysGrid: document.getElementById('cal-days-grid'),
+    calTodayBtn: document.getElementById('cal-today-btn'),
 
     toast: document.getElementById('toast'),
   };
@@ -156,15 +211,55 @@
     return `${y}-${m}-${d}`;
   }
 
-  function formatWorkoutDate(isoDate) {
-    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '';
+  function toISODate(year, monthIndex, day) {
+    const m = String(monthIndex + 1).padStart(2, '0');
+    const d = String(day).padStart(2, '0');
+    return `${year}-${m}-${d}`;
+  }
+
+  function parseISODate(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
     const [y, m, d] = isoDate.split('-').map(Number);
-    const date = new Date(y, m - 1, d);
+    return { year: y, month: m - 1, day: d };
+  }
+
+  function formatWorkoutDate(isoDate) {
+    const parsed = parseISODate(isoDate);
+    if (!parsed) return isoDate || '';
+    const date = new Date(parsed.year, parsed.month, parsed.day);
     const weekdays = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
     const months = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
     const currentYear = new Date().getFullYear();
-    const yearSuffix = y !== currentYear ? ` ${y}` : '';
-    return `${weekdays[date.getDay()]}, ${d} ${months[m - 1]}${yearSuffix}`;
+    const yearSuffix = parsed.year !== currentYear ? ` ${parsed.year}` : '';
+    return `${weekdays[date.getDay()]}, ${parsed.day} ${months[parsed.month]}${yearSuffix}`;
+  }
+
+  function formatWorkoutDateFull(isoDate) {
+    const parsed = parseISODate(isoDate);
+    if (!parsed) return isoDate || '';
+    const date = new Date(parsed.year, parsed.month, parsed.day);
+    const weekdays = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+    const months = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+    return `${weekdays[date.getDay()]}, ${parsed.day} ${months[parsed.month]} ${parsed.year}`;
+  }
+
+  function formatRuNumber(num, maxDecimals = 0) {
+    const factor = Math.pow(10, maxDecimals);
+    const rounded = Math.round(num * factor) / factor;
+    const parts = rounded.toString().split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    return parts.length > 1 ? `${parts[0]},${parts[1]}` : parts[0];
+  }
+
+  function formatTonnage(kg) {
+    if (!kg || kg <= 0) return '0 кг';
+    if (kg >= 10000) {
+      return `${formatRuNumber(kg / 1000, 1)} т`;
+    }
+    if (kg >= 1000) {
+      return `${formatRuNumber(kg, 0)} кг`;
+    }
+    return `${formatRuNumber(kg, 1)} кг`;
   }
 
   function pluralize(count, one, few, many) {
@@ -196,13 +291,6 @@
     const num = Number(val);
     if (Number.isNaN(num)) return String(val);
     return String(num);
-  }
-
-  function populateMuscleGroupSelect(selectEl, selectedGroup = DEFAULT_MUSCLE_GROUP) {
-    selectEl.innerHTML = MUSCLE_GROUPS
-      .map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`)
-      .join('');
-    selectEl.value = normalizeMuscleGroup(selectedGroup);
   }
 
   let toastTimer = null;
@@ -263,10 +351,15 @@
     } catch (_) {}
   }
 
+  function getTopModal() {
+    return state.modalStack.length > 0 ? state.modalStack[state.modalStack.length - 1] : null;
+  }
+
   function syncTelegramButtons() {
     if (!tg) return;
 
-    const shouldShowBack = Boolean(state.activeModal) || state.screen === 'detail' || state.screen === 'editor';
+    const hasModal = state.modalStack.length > 0;
+    const shouldShowBack = hasModal || state.screen === 'detail' || state.screen === 'editor';
     try {
       if (shouldShowBack) {
         tg.BackButton.show();
@@ -275,7 +368,7 @@
       }
     } catch (_) {}
 
-    if (isTelegramEnv && state.screen === 'editor' && !state.activeModal) {
+    if (isTelegramEnv && state.screen === 'editor' && !hasModal) {
       dom.editorSaveWrap.classList.add('hidden');
       try {
         tg.MainButton.setParams({
@@ -394,6 +487,31 @@
       if (a.date !== b.date) return b.date.localeCompare(a.date);
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
+  }
+
+  function getMonthStats(year, monthIndex) {
+    const prefix = `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
+    let workoutsCount = 0;
+    let setsCount = 0;
+    let tonnage = 0;
+
+    for (const w of state.workouts) {
+      if (!w || typeof w.date !== 'string' || !w.date.startsWith(prefix)) continue;
+      workoutsCount += 1;
+      for (const ex of w.exercises || []) {
+        const sets = ex.sets || [];
+        setsCount += sets.length;
+        for (const s of sets) {
+          const weight = parseFloat(String(s.weight ?? '').replace(',', '.'));
+          const reps = parseFloat(String(s.reps ?? ''));
+          if (Number.isFinite(weight) && Number.isFinite(reps) && weight > 0 && reps > 0) {
+            tonnage += weight * reps;
+          }
+        }
+      }
+    }
+
+    return { workoutsCount, setsCount, tonnage };
   }
 
   function getExercisesGrouped(exercisesList) {
@@ -581,8 +699,9 @@
   }
 
   function handleBackAction() {
-    if (state.activeModal) {
-      closeModal(state.activeModal);
+    const topModal = getTopModal();
+    if (topModal) {
+      closeModal(topModal);
       return;
     }
     if (state.screen === 'detail') {
@@ -614,6 +733,15 @@
     `;
   }
 
+  // === Рендер итогов месяца ===
+  function renderMonthSummary() {
+    const stats = getMonthStats(state.summaryYear, state.summaryMonth);
+    dom.summaryMonthLabel.textContent = `${MONTH_NAMES[state.summaryMonth]} ${state.summaryYear}`;
+    dom.summaryWorkoutsCount.textContent = String(stats.workoutsCount);
+    dom.summarySetsCount.textContent = String(stats.setsCount);
+    dom.summaryTonnage.textContent = formatTonnage(stats.tonnage);
+  }
+
   // === Рендер 1: Календарь ===
   function renderCalendar() {
     const draft = loadDraft();
@@ -625,6 +753,8 @@
     } else {
       dom.draftBanner.classList.add('hidden');
     }
+
+    renderMonthSummary();
 
     const sorted = getSortedWorkouts();
     if (sorted.length === 0) {
@@ -882,7 +1012,7 @@
 
   function applyCopiedWorkoutToCurrentEditor(workout) {
     if (!state.editor || !workout) return;
-    const keepDate = dom.editorDate.value || state.editor.date || getTodayISO();
+    const keepDate = state.editor.date || getTodayISO();
     const clonedExercises = cloneExercisesForEditor(workout.exercises);
 
     state.editor.id = null;
@@ -906,9 +1036,14 @@
     };
   }
 
+  function updateEditorDateDisplay() {
+    if (!state.editor) return;
+    dom.editorDateValue.textContent = formatWorkoutDateFull(state.editor.date);
+  }
+
   function renderEditor() {
     if (!state.editor) return;
-    dom.editorDate.value = state.editor.date;
+    updateEditorDateDisplay();
     dom.editorTitle.value = state.editor.title;
 
     // Кнопка копирования прошлой тренировки отображается при создании новой тренировки
@@ -1104,25 +1239,138 @@
     navigate('calendar');
   }
 
-  // === Модальные окна ===
+  // === Управление стеком модальных окон с плавной анимацией ===
   function openModal(modalId) {
-    state.activeModal = modalId;
-    document.getElementById(modalId).classList.remove('hidden');
+    const el = document.getElementById(modalId);
+    if (!el) return;
+
+    const pendingTimer = modalCloseTimers.get(modalId);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      modalCloseTimers.delete(modalId);
+    }
+
+    state.modalStack = state.modalStack.filter((id) => id !== modalId);
+    state.modalStack.push(modalId);
+    el.classList.remove('closing');
+    el.classList.remove('hidden');
     syncTelegramButtons();
   }
 
   function closeModal(modalId) {
     const el = document.getElementById(modalId);
-    if (el) el.classList.add('hidden');
-    if (state.activeModal === modalId) {
-      state.activeModal = null;
+    state.modalStack = state.modalStack.filter((id) => id !== modalId);
+
+    if (modalId === 'modal-group-picker' && state.groupPickerResolve) {
+      const resolve = state.groupPickerResolve;
+      state.groupPickerResolve = null;
+      resolve(null);
     }
+
     if (modalId === 'modal-dialog' && state.dialogResolve) {
       const resolve = state.dialogResolve;
       state.dialogResolve = null;
-      resolve(null);
+      resolve(state.dialogMode === 'confirm' ? false : null);
     }
+
+    if (el && !el.classList.contains('hidden')) {
+      const existingTimer = modalCloseTimers.get(modalId);
+      if (existingTimer) clearTimeout(existingTimer);
+
+      el.classList.add('closing');
+      const timer = setTimeout(() => {
+        el.classList.add('hidden');
+        el.classList.remove('closing');
+        modalCloseTimers.delete(modalId);
+      }, MODAL_CLOSE_ANIM_MS);
+      modalCloseTimers.set(modalId, timer);
+    }
+
     syncTelegramButtons();
+  }
+
+  // === Кастомный bottom sheet выбора мышечной группы ===
+  function openGroupPickerModal(selectedGroup = DEFAULT_MUSCLE_GROUP) {
+    const current = normalizeMuscleGroup(selectedGroup);
+    return new Promise((resolve) => {
+      state.groupPickerResolve = resolve;
+      dom.groupPickerList.innerHTML = MUSCLE_GROUPS
+        .map((group) => {
+          const isActive = group === current;
+          return `
+            <button
+              class="group-picker-option ${isActive ? 'active' : ''}"
+              type="button"
+              role="option"
+              aria-selected="${isActive ? 'true' : 'false'}"
+              data-select-group="${escapeHtml(group)}"
+            >
+              <span>${escapeHtml(group)}</span>
+              <span class="group-picker-radio" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              </span>
+            </button>
+          `;
+        })
+        .join('');
+      openModal('modal-group-picker');
+    });
+  }
+
+  // === Кастомный календарь выбора даты ===
+  function renderDatePickerGrid() {
+    const year = state.datePickerYear;
+    const month = state.datePickerMonth;
+    const todayIso = getTodayISO();
+    const selectedIso = state.datePickerSelected;
+
+    dom.calMonthLabel.textContent = `${MONTH_NAMES[month]} ${year}`;
+
+    const firstDayJs = new Date(year, month, 1).getDay();
+    const startOffset = (firstDayJs + 6) % 7; // Пн = 0 ... Вс = 6
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const cells = [];
+    for (let i = 0; i < startOffset; i++) {
+      cells.push('<div class="cal-day-empty" aria-hidden="true"></div>');
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = toISODate(year, month, day);
+      const isToday = iso === todayIso;
+      const isSelected = iso === selectedIso;
+      const classes = ['cal-day-btn'];
+      if (isToday) classes.push('is-today');
+      if (isSelected) classes.push('is-selected');
+
+      cells.push(
+        `<button class="${classes.join(' ')}" type="button" data-pick-date="${iso}" aria-label="${day} ${MONTH_NAMES[month]} ${year}" aria-pressed="${isSelected ? 'true' : 'false'}">${day}</button>`
+      );
+    }
+
+    dom.calDaysGrid.innerHTML = cells.join('');
+  }
+
+  function openDatePickerModal() {
+    if (!state.editor) return;
+    const currentIso = state.editor.date || getTodayISO();
+    const parsed = parseISODate(currentIso) || parseISODate(getTodayISO());
+    state.datePickerYear = parsed.year;
+    state.datePickerMonth = parsed.month;
+    state.datePickerSelected = currentIso;
+    renderDatePickerGrid();
+    openModal('modal-date-picker');
+  }
+
+  function applySelectedEditorDate(isoDate) {
+    if (!state.editor) return;
+    state.editor.date = isoDate || getTodayISO();
+    updateEditorDateDisplay();
+    saveDraft();
+    haptic('light');
+    closeModal('modal-date-picker');
   }
 
   // Модалка копирования прошлой тренировки
@@ -1142,10 +1390,13 @@
   function openExercisePicker() {
     state.pickerSearch = '';
     dom.pickerSearch.value = '';
-    populateMuscleGroupSelect(dom.pickerCreateGroup, DEFAULT_MUSCLE_GROUP);
+    state.pickerCreateGroup = DEFAULT_MUSCLE_GROUP;
+    dom.pickerCreateGroupValue.textContent = state.pickerCreateGroup;
     renderPickerList();
     openModal('modal-picker');
-    setTimeout(() => dom.pickerSearch.focus(), 120);
+    setTimeout(() => {
+      if (getTopModal() === 'modal-picker') dom.pickerSearch.focus();
+    }, 120);
   }
 
   function renderPickerList() {
@@ -1277,6 +1528,7 @@
     return new Promise((resolve) => {
       state.dialogMode = 'exercise';
       state.dialogResolve = resolve;
+      state.dialogSelectedGroup = normalizeMuscleGroup(defaultGroup);
       dom.dialogTitle.textContent = title;
       dom.dialogMessage.classList.add('hidden');
       dom.dialogInputWrap.classList.remove('hidden');
@@ -1284,15 +1536,123 @@
       dom.dialogInput.placeholder = placeholder;
       dom.dialogInput.value = defaultName;
       dom.dialogSelectWrap.classList.remove('hidden');
-      populateMuscleGroupSelect(dom.dialogSelect, defaultGroup);
+      dom.dialogGroupValue.textContent = state.dialogSelectedGroup;
       dom.dialogConfirm.textContent = confirmText;
       dom.dialogConfirm.className = 'btn btn-primary';
       openModal('modal-dialog');
       setTimeout(() => {
-        dom.dialogInput.focus();
-        if (defaultName) dom.dialogInput.select();
+        if (getTopModal() === 'modal-dialog') {
+          dom.dialogInput.focus();
+          if (defaultName) dom.dialogInput.select();
+        }
       }, 80);
     });
+  }
+
+  // === Свайп-навигация ===
+  function isInsideHorizontalScrollable(el) {
+    let cur = el;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (cur.nodeType === 1) {
+        const style = window.getComputedStyle(cur);
+        const overflowX = style.overflowX;
+        if ((overflowX === 'auto' || overflowX === 'scroll') && cur.scrollWidth > cur.clientWidth + 2) {
+          return true;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function bindSwipeNavigation() {
+    document.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) {
+        swipeState = null;
+        return;
+      }
+
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') {
+        swipeState = null;
+        return;
+      }
+
+      if (target.closest('input, textarea, [contenteditable="true"]') || isInsideHorizontalScrollable(target)) {
+        swipeState = null;
+        return;
+      }
+
+      const topModal = getTopModal();
+      // Внутри модалок свайп разрешаем только для закрытия истории упражнения от левого края
+      if (topModal && topModal !== 'modal-history') {
+        swipeState = null;
+        return;
+      }
+
+      const touch = e.touches[0];
+      swipeState = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startScreen: state.screen,
+        startTopModal: topModal,
+      };
+    }, { passive: true });
+
+    document.addEventListener('touchcancel', () => {
+      swipeState = null;
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+      if (!swipeState || e.changedTouches.length !== 1) {
+        swipeState = null;
+        return;
+      }
+
+      const ctx = swipeState;
+      swipeState = null;
+
+      if (getTopModal() !== ctx.startTopModal || state.screen !== ctx.startScreen) {
+        return;
+      }
+
+      const touch = e.changedTouches[0];
+      const dx = touch.clientX - ctx.startX;
+      const dy = touch.clientY - ctx.startY;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+
+      if (absDx <= SWIPE_MIN_DISTANCE || absDx <= absDy * SWIPE_HORIZONTAL_RATIO) {
+        return;
+      }
+
+      // Жест «Назад» для истории упражнения (свайп вправо от левого края)
+      if (ctx.startTopModal === 'modal-history') {
+        if (dx > SWIPE_MIN_DISTANCE && ctx.startX <= EDGE_SWIPE_ZONE) {
+          haptic('light');
+          closeModal('modal-history');
+        }
+        return;
+      }
+
+      // Жест «Назад» на внутренних экранах (просмотр и редактор тренировки)
+      if (ctx.startScreen === 'detail' || ctx.startScreen === 'editor') {
+        if (dx > SWIPE_MIN_DISTANCE && ctx.startX <= EDGE_SWIPE_ZONE) {
+          haptic('light');
+          handleBackAction();
+        }
+        return;
+      }
+
+      // Свайп между вкладками «Календарь» и «Упражнения»
+      if (ctx.startScreen === 'calendar' && dx < -SWIPE_MIN_DISTANCE) {
+        haptic('selection');
+        navigate('exercises');
+      } else if (ctx.startScreen === 'exercises' && dx > SWIPE_MIN_DISTANCE) {
+        haptic('selection');
+        navigate('calendar');
+      }
+    }, { passive: true });
   }
 
   // === Обработчики событий ===
@@ -1314,6 +1674,27 @@
           navigate(nav);
         }
       });
+    });
+
+    // Итоги месяца: переключение месяцев
+    dom.summaryPrevMonth.addEventListener('click', () => {
+      state.summaryMonth -= 1;
+      if (state.summaryMonth < 0) {
+        state.summaryMonth = 11;
+        state.summaryYear -= 1;
+      }
+      haptic('selection');
+      renderMonthSummary();
+    });
+
+    dom.summaryNextMonth.addEventListener('click', () => {
+      state.summaryMonth += 1;
+      if (state.summaryMonth > 11) {
+        state.summaryMonth = 0;
+        state.summaryYear += 1;
+      }
+      haptic('selection');
+      renderMonthSummary();
     });
 
     // Календарь: пустое состояние и черновик
@@ -1449,11 +1830,10 @@
       }
     });
 
-    // Редактор: шапка (дата, название, копирование прошлой тренировки)
-    dom.editorDate.addEventListener('change', (e) => {
-      if (!state.editor) return;
-      state.editor.date = e.target.value || getTodayISO();
-      saveDraft();
+    // Редактор: шапка (кастомная дата, название, копирование прошлой тренировки)
+    dom.editorDateBtn.addEventListener('click', () => {
+      haptic('light');
+      openDatePickerModal();
     });
 
     dom.editorTitle.addEventListener('input', (e) => {
@@ -1473,6 +1853,72 @@
     });
 
     dom.editorSaveBtn.addEventListener('click', saveCurrentWorkout);
+
+    // Кастомный календарь выбора даты
+    dom.calPrevMonth.addEventListener('click', () => {
+      state.datePickerMonth -= 1;
+      if (state.datePickerMonth < 0) {
+        state.datePickerMonth = 11;
+        state.datePickerYear -= 1;
+      }
+      haptic('selection');
+      renderDatePickerGrid();
+    });
+
+    dom.calNextMonth.addEventListener('click', () => {
+      state.datePickerMonth += 1;
+      if (state.datePickerMonth > 11) {
+        state.datePickerMonth = 0;
+        state.datePickerYear += 1;
+      }
+      haptic('selection');
+      renderDatePickerGrid();
+    });
+
+    dom.calDaysGrid.addEventListener('click', (e) => {
+      const dayBtn = e.target.closest('[data-pick-date]');
+      if (!dayBtn) return;
+      applySelectedEditorDate(dayBtn.dataset.pickDate);
+    });
+
+    dom.calTodayBtn.addEventListener('click', () => {
+      applySelectedEditorDate(getTodayISO());
+    });
+
+    // Кастомный bottom sheet выбора мышечной группы
+    dom.groupPickerList.addEventListener('click', (e) => {
+      const optionBtn = e.target.closest('[data-select-group]');
+      if (!optionBtn) return;
+      const chosen = normalizeMuscleGroup(optionBtn.dataset.selectGroup);
+      haptic('selection');
+      if (state.groupPickerResolve) {
+        const resolve = state.groupPickerResolve;
+        state.groupPickerResolve = null;
+        resolve(chosen);
+      }
+      closeModal('modal-group-picker');
+    });
+
+    // Триггеры открытия выбора мышечной группы
+    dom.dialogGroupBtn.addEventListener('click', async () => {
+      dom.dialogInput.blur();
+      haptic('light');
+      const selected = await openGroupPickerModal(state.dialogSelectedGroup);
+      if (selected) {
+        state.dialogSelectedGroup = selected;
+        dom.dialogGroupValue.textContent = selected;
+      }
+    });
+
+    dom.pickerCreateGroupBtn.addEventListener('click', async () => {
+      dom.pickerSearch.blur();
+      haptic('light');
+      const selected = await openGroupPickerModal(state.pickerCreateGroup);
+      if (selected) {
+        state.pickerCreateGroup = selected;
+        dom.pickerCreateGroupValue.textContent = selected;
+      }
+    });
 
     // Модалка копирования: выбор прошлой тренировки
     dom.copyWorkoutList.addEventListener('click', async (e) => {
@@ -1616,7 +2062,7 @@
     dom.pickerCreateBtn.addEventListener('click', () => {
       const name = state.pickerSearch.trim();
       if (!name) return;
-      const group = normalizeMuscleGroup(dom.pickerCreateGroup.value);
+      const group = normalizeMuscleGroup(state.pickerCreateGroup);
       const newEx = createExerciseInDirectory(name, group);
       if (newEx) {
         state.expandedPickerGroups.add(group);
@@ -1659,7 +2105,14 @@
       });
     });
 
-    [dom.modalCopyWorkout, dom.modalPicker, dom.modalHistory, dom.modalDialog].forEach((overlay) => {
+    [
+      dom.modalCopyWorkout,
+      dom.modalPicker,
+      dom.modalHistory,
+      dom.modalDialog,
+      dom.modalGroupPicker,
+      dom.modalDatePicker,
+    ].forEach((overlay) => {
       overlay.addEventListener('click', (e) => {
         if (e.target === overlay) {
           closeModal(overlay.id);
@@ -1669,11 +2122,6 @@
 
     // Кнопки универсального диалога
     dom.dialogCancel.addEventListener('click', () => {
-      if (state.dialogResolve) {
-        const resolve = state.dialogResolve;
-        state.dialogResolve = null;
-        resolve(state.dialogMode === 'confirm' ? false : null);
-      }
       closeModal('modal-dialog');
     });
 
@@ -1684,7 +2132,7 @@
         if (state.dialogMode === 'exercise') {
           resolve({
             name: dom.dialogInput.value,
-            muscleGroup: normalizeMuscleGroup(dom.dialogSelect.value),
+            muscleGroup: normalizeMuscleGroup(state.dialogSelectedGroup),
           });
         } else if (state.dialogMode === 'prompt') {
           resolve(dom.dialogInput.value);
@@ -1702,6 +2150,9 @@
         submitDialog();
       }
     });
+
+    // Подключение жестов свайпов
+    bindSwipeNavigation();
   }
 
   // === Запуск ===
