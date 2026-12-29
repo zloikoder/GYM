@@ -2,7 +2,7 @@
   'use strict';
 
   // === Версия приложения ===
-  const APP_VERSION = 'v1.4';
+  const APP_VERSION = 'v1.5';
 
   // === Базовые мышечные группы ===
   const MUSCLE_GROUPS = [
@@ -72,6 +72,22 @@
     EXERCISES: 'gym_tracker_exercises_v1',
     WORKOUTS: 'gym_tracker_workouts_v1',
     DRAFT: 'gym_tracker_draft_v1',
+    SETTINGS: 'gym_tracker_settings_v1',
+    ENTRY_STATS: 'gym_tracker_entry_stats_v1',
+  };
+
+  // === Строгие слоты картинок для входного экрана ===
+  const ENTRY_SLOTS = {
+    alt: ['assets/alt_1.jpg', 'assets/alt_2.jpg'],
+    gryaz: ['assets/gryaz_1.jpg', 'assets/gryaz_2.jpg'],
+  };
+
+  const DEFAULT_SETTINGS = {
+    showTonnage: true,
+    showSets: true,
+    showEntryScreen: true,
+    altImage: ENTRY_SLOTS.alt[0],
+    gryazImage: ENTRY_SLOTS.gryaz[0],
   };
 
   // === Пороги свайпов ===
@@ -89,11 +105,19 @@
 
   // === Состояние приложения ===
   const state = {
-    screen: 'calendar', // 'calendar' | 'detail' | 'exercises' | 'editor'
+    screen: 'calendar', // 'calendar' | 'detail' | 'exercises' | 'editor' | 'settings'
     previousScreen: 'calendar',
     selectedWorkoutId: null,
     exercises: [],
     workouts: [],
+    settings: { ...DEFAULT_SETTINGS },
+    entryStats: { alt: 0, gryaz: 0 },
+    entryScreenVisible: false,
+    timePicker: {
+      field: 'start', // 'start' | 'end'
+      hour: 12,
+      minute: 0,
+    },
     exerciseSearch: '',
     pickerSearch: '',
     pickerCreateGroup: DEFAULT_MUSCLE_GROUP,
@@ -140,6 +164,7 @@
       detail: document.getElementById('screen-detail'),
       exercises: document.getElementById('screen-exercises'),
       editor: document.getElementById('screen-editor'),
+      settings: document.getElementById('screen-settings'),
     },
 
     // Календарь и итоги месяца
@@ -151,10 +176,13 @@
     summaryPrevMonth: document.getElementById('summary-prev-month'),
     summaryNextMonth: document.getElementById('summary-next-month'),
     summaryMonthLabel: document.getElementById('summary-month-label'),
+    monthStatsGrid: document.getElementById('month-stats-grid'),
     summaryWorkoutsBtn: document.getElementById('summary-workouts-btn'),
     summarySetsBtn: document.getElementById('summary-sets-btn'),
+    summaryTonnageBtn: document.getElementById('summary-tonnage-btn'),
     summaryWorkoutsCount: document.getElementById('summary-workouts-count'),
     summarySetsCount: document.getElementById('summary-sets-count'),
+    summaryTonnageValue: document.getElementById('summary-tonnage-value'),
     workoutsList: document.getElementById('workouts-list'),
     calendarEmpty: document.getElementById('calendar-empty'),
     emptyCreateBtn: document.getElementById('empty-create-btn'),
@@ -179,6 +207,11 @@
     // Редактор
     editorDateBtn: document.getElementById('editor-date-btn'),
     editorDateValue: document.getElementById('editor-date-value'),
+    editorStartTimeBtn: document.getElementById('editor-start-time-btn'),
+    editorStartTimeValue: document.getElementById('editor-start-time-value'),
+    editorEndTimeBtn: document.getElementById('editor-end-time-btn'),
+    editorEndTimeValue: document.getElementById('editor-end-time-value'),
+    editorDurationValue: document.getElementById('editor-duration-value'),
     editorTitle: document.getElementById('editor-title'),
     copyWorkoutBtn: document.getElementById('copy-workout-btn'),
     editorExercises: document.getElementById('editor-exercises'),
@@ -247,6 +280,41 @@
     numpadDotBtn: document.getElementById('numpad-dot-btn'),
     numpadBackspaceBtn: document.getElementById('numpad-backspace-btn'),
     numpadDoneBtn: document.getElementById('numpad-done-btn'),
+
+    // Кастомный пикер времени
+    modalTimePicker: document.getElementById('modal-time-picker'),
+    timePickerTitle: document.getElementById('time-picker-title'),
+    timePickerNowBtn: document.getElementById('time-picker-now-btn'),
+    tpPreviewHour: document.getElementById('tp-preview-hour'),
+    tpPreviewMinute: document.getElementById('tp-preview-minute'),
+    tpHoursList: document.getElementById('tp-hours-list'),
+    tpMinutesList: document.getElementById('tp-minutes-list'),
+    timePickerClearBtn: document.getElementById('time-picker-clear-btn'),
+    timePickerApplyBtn: document.getElementById('time-picker-apply-btn'),
+
+    // Входной экран выбора
+    entryScreen: document.getElementById('entry-screen'),
+    entryCardAlt: document.getElementById('entry-card-alt'),
+    entryCardGryaz: document.getElementById('entry-card-gryaz'),
+    entryImgAlt: document.getElementById('entry-img-alt'),
+    entryImgGryaz: document.getElementById('entry-img-gryaz'),
+    entryFallbackPathAlt: document.getElementById('entry-fallback-path-alt'),
+    entryFallbackPathGryaz: document.getElementById('entry-fallback-path-gryaz'),
+
+    // Настройки
+    settingShowTonnage: document.getElementById('setting-show-tonnage'),
+    settingShowSets: document.getElementById('setting-show-sets'),
+    settingShowEntry: document.getElementById('setting-show-entry'),
+    settingsEntryBlock: document.getElementById('settings-entry-block'),
+    settingsStatThumbAlt: document.getElementById('settings-stat-thumb-alt'),
+    settingsStatImgAlt: document.getElementById('settings-stat-img-alt'),
+    settingsCountAlt: document.getElementById('settings-count-alt'),
+    settingsStatThumbGryaz: document.getElementById('settings-stat-thumb-gryaz'),
+    settingsStatImgGryaz: document.getElementById('settings-stat-img-gryaz'),
+    settingsCountGryaz: document.getElementById('settings-count-gryaz'),
+    slotGridAlt: document.getElementById('slot-grid-alt'),
+    slotGridGryaz: document.getElementById('slot-grid-gryaz'),
+    shareEntryStatsBtn: document.getElementById('share-entry-stats-btn'),
 
     toast: document.getElementById('toast'),
   };
@@ -383,6 +451,137 @@
     return parts.join(' · ');
   }
 
+  function parseTimeHHMM(val) {
+    if (typeof val !== 'string' || !/^\d{2}:\d{2}$/.test(val)) return null;
+    const [h, m] = val.split(':').map(Number);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return { hour: h, minute: m };
+  }
+
+  function formatTimeHHMM(hour, minute) {
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  }
+
+  function calculateDurationMinutes(startTime, endTime) {
+    const start = parseTimeHHMM(startTime);
+    const end = parseTimeHHMM(endTime);
+    if (!start || !end) return null;
+    const startTotal = start.hour * 60 + start.minute;
+    const endTotal = end.hour * 60 + end.minute;
+    if (endTotal < startTotal) {
+      return (24 * 60 - startTotal) + endTotal;
+    }
+    return endTotal - startTotal;
+  }
+
+  function formatDuration(minutes) {
+    if (minutes === null || minutes === undefined || Number.isNaN(Number(minutes)) || Number(minutes) < 0) {
+      return '—';
+    }
+    const total = Math.round(Number(minutes));
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    if (h > 0 && m > 0) return `${h} ч ${m} мин`;
+    if (h > 0) return `${h} ч`;
+    return `${m} мин`;
+  }
+
+  function getWorkoutDurationMinutes(workout) {
+    if (!workout || typeof workout !== 'object') return null;
+    const calc = calculateDurationMinutes(workout.startTime || '', workout.endTime || '');
+    if (calc !== null) return calc;
+    if (typeof workout.durationMinutes === 'number' && Number.isFinite(workout.durationMinutes) && workout.durationMinutes >= 0) {
+      return workout.durationMinutes;
+    }
+    return null;
+  }
+
+  function formatWorkoutTimeMeta(workout) {
+    if (!workout || typeof workout !== 'object') return '';
+    const start = parseTimeHHMM(workout.startTime || '') ? workout.startTime : '';
+    const end = parseTimeHHMM(workout.endTime || '') ? workout.endTime : '';
+    const duration = getWorkoutDurationMinutes(workout);
+
+    if (start && end) {
+      return `${start}–${end} · ${formatDuration(duration)}`;
+    }
+    if (start) {
+      return `начало ${start}`;
+    }
+    if (end) {
+      return `конец ${end}`;
+    }
+    if (duration !== null) {
+      return formatDuration(duration);
+    }
+    return '';
+  }
+
+  function formatRuNumber(val) {
+    const rounded = Math.round(Number(val) * 10) / 10;
+    const parts = String(rounded).split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    return parts.length > 1 ? `${parts[0]},${parts[1]}` : parts[0];
+  }
+
+  function formatTonnageCompact(kg) {
+    const num = Number(kg) || 0;
+    if (num <= 0) return '0 кг';
+    if (num >= 10000) {
+      const tons = (num / 1000).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+      return `${tons} т`;
+    }
+    return `${formatRuNumber(num)} кг`;
+  }
+
+  function formatTonnageFull(kg) {
+    const num = Number(kg) || 0;
+    if (num <= 0) return '0 кг';
+    return `${formatRuNumber(num)} кг`;
+  }
+
+  function calculateSetTonnage(set) {
+    if (!set || typeof set !== 'object') return 0;
+    const w = Number(String(set.weight ?? '').replace(',', '.'));
+    const r = Number(String(set.reps ?? '').replace(',', '.'));
+    if (!Number.isFinite(w) || !Number.isFinite(r) || w <= 0 || r <= 0) return 0;
+    return w * r;
+  }
+
+  function bindImageFallback(imgEl, containerEl, src) {
+    if (!imgEl || !containerEl) return;
+    containerEl.classList.remove('is-loaded', 'is-broken');
+
+    imgEl.onload = () => {
+      if (imgEl.naturalWidth > 0) {
+        containerEl.classList.add('is-loaded');
+        containerEl.classList.remove('is-broken');
+      } else {
+        containerEl.classList.add('is-broken');
+        containerEl.classList.remove('is-loaded');
+      }
+    };
+
+    imgEl.onerror = () => {
+      containerEl.classList.add('is-broken');
+      containerEl.classList.remove('is-loaded');
+    };
+
+    if (imgEl.getAttribute('src') !== src) {
+      imgEl.setAttribute('src', src);
+    }
+
+    if (imgEl.complete) {
+      if (imgEl.naturalWidth > 0) {
+        containerEl.classList.add('is-loaded');
+        containerEl.classList.remove('is-broken');
+      } else {
+        containerEl.classList.add('is-broken');
+        containerEl.classList.remove('is-loaded');
+      }
+    }
+  }
+
   let toastTimer = null;
   function showToast(message) {
     dom.toast.textContent = message;
@@ -448,6 +647,14 @@
   function syncTelegramButtons() {
     if (!tg) return;
 
+    if (state.entryScreenVisible) {
+      try {
+        tg.BackButton.hide();
+        tg.MainButton.hide();
+      } catch (_) {}
+      return;
+    }
+
     const hasModal = state.modalStack.length > 0;
     const shouldShowBack = hasModal || state.screen === 'detail' || state.screen === 'editor';
     try {
@@ -509,6 +716,54 @@
     } catch (_) {
       state.workouts = [];
     }
+
+    loadSettings();
+    loadEntryStats();
+  }
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object') {
+        state.settings = {
+          showTonnage: typeof parsed.showTonnage === 'boolean' ? parsed.showTonnage : DEFAULT_SETTINGS.showTonnage,
+          showSets: typeof parsed.showSets === 'boolean' ? parsed.showSets : DEFAULT_SETTINGS.showSets,
+          showEntryScreen: typeof parsed.showEntryScreen === 'boolean' ? parsed.showEntryScreen : DEFAULT_SETTINGS.showEntryScreen,
+          altImage: ENTRY_SLOTS.alt.includes(parsed.altImage) ? parsed.altImage : DEFAULT_SETTINGS.altImage,
+          gryazImage: ENTRY_SLOTS.gryaz.includes(parsed.gryazImage) ? parsed.gryazImage : DEFAULT_SETTINGS.gryazImage,
+        };
+      } else {
+        state.settings = { ...DEFAULT_SETTINGS };
+      }
+    } catch (_) {
+      state.settings = { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  function saveSettings() {
+    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+  }
+
+  function loadEntryStats() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.ENTRY_STATS);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object') {
+        state.entryStats = {
+          alt: Number.isFinite(Number(parsed.alt)) && Number(parsed.alt) >= 0 ? Math.floor(Number(parsed.alt)) : 0,
+          gryaz: Number.isFinite(Number(parsed.gryaz)) && Number(parsed.gryaz) >= 0 ? Math.floor(Number(parsed.gryaz)) : 0,
+        };
+      } else {
+        state.entryStats = { alt: 0, gryaz: 0 };
+      }
+    } catch (_) {
+      state.entryStats = { alt: 0, gryaz: 0 };
+    }
+  }
+
+  function saveEntryStats() {
+    localStorage.setItem(STORAGE_KEYS.ENTRY_STATS, JSON.stringify(state.entryStats));
   }
 
   function saveExercises() {
@@ -524,7 +779,8 @@
     const hasExercises = Array.isArray(draft.exercises) && draft.exercises.length > 0;
     const hasTitle = typeof draft.title === 'string' && draft.title.trim().length > 0;
     const hasCustomDate = typeof draft.date === 'string' && draft.date.length > 0 && draft.date !== getTodayISO();
-    return hasExercises || hasTitle || hasCustomDate;
+    const hasTime = Boolean((draft.startTime && draft.startTime.length > 0) || (draft.endTime && draft.endTime.length > 0));
+    return hasExercises || hasTitle || hasCustomDate || hasTime;
   }
 
   function loadDraft() {
@@ -569,9 +825,14 @@
       return;
     }
 
+    const startTime = state.editor.startTime || '';
+    const endTime = state.editor.endTime || '';
     const payload = {
       id: null,
       date: state.editor.date || getTodayISO(),
+      startTime,
+      endTime,
+      durationMinutes: calculateDurationMinutes(startTime, endTime),
       title: state.editor.title || '',
       exercises: state.editor.exercises.map((item) => {
         const info = resolveExerciseInfo(item);
@@ -639,16 +900,26 @@
   function getMonthStats(year, monthIndex) {
     const monthWorkouts = getWorkoutsForMonth(year, monthIndex);
     let setsCount = 0;
+    let tonnageKg = 0;
 
     for (const w of monthWorkouts) {
       for (const ex of w.exercises || []) {
-        setsCount += (ex.sets || []).length;
+        const sets = ex.sets || [];
+        setsCount += sets.length;
+
+        const info = resolveExerciseInfo(ex);
+        if (!isCardioGroup(info.muscleGroup)) {
+          for (const set of sets) {
+            tonnageKg += calculateSetTonnage(set);
+          }
+        }
       }
     }
 
     return {
       workoutsCount: monthWorkouts.length,
       setsCount,
+      tonnageKg,
     };
   }
 
@@ -852,6 +1123,8 @@
           state.editor = {
             id: null,
             date: getTodayISO(),
+            startTime: '',
+            endTime: '',
             title: '',
             exercises: [],
           };
@@ -873,7 +1146,7 @@
     }
 
     if (state.screen !== targetScreen) {
-      if (state.screen === 'calendar' || state.screen === 'exercises') {
+      if (state.screen === 'calendar' || state.screen === 'exercises' || state.screen === 'settings') {
         state.previousScreen = state.screen;
       }
       state.screen = targetScreen;
@@ -902,6 +1175,10 @@
       dom.topbarTitle.textContent = 'Упражнения';
       document.title = 'Упражнения';
       renderExercises();
+    } else if (targetScreen === 'settings') {
+      dom.topbarTitle.textContent = 'Настройки';
+      document.title = 'Настройки';
+      renderSettings();
     } else if (targetScreen === 'detail') {
       dom.topbarTitle.textContent = 'Тренировка';
       document.title = 'Тренировка';
@@ -933,7 +1210,10 @@
         syncEditorInputsToState();
         saveDraft();
       }
-      navigate(state.previousScreen === 'exercises' ? 'exercises' : 'calendar');
+      const returnTab = ['calendar', 'exercises', 'settings'].includes(state.previousScreen)
+        ? state.previousScreen
+        : 'calendar';
+      navigate(returnTab);
     }
   }
 
@@ -945,6 +1225,8 @@
       .map((ex) => resolveExerciseInfo(ex).name)
       .join(', ');
 
+    const timeMeta = formatWorkoutTimeMeta(workout);
+
     return `
       <button class="workout-card" type="button" ${dataAttrName}="${escapeHtml(workout.id)}">
         <div class="workout-card-top">
@@ -952,6 +1234,15 @@
           <span class="workout-stats">${exCount} упр. · ${setsCount} ${pluralize(setsCount, 'подход', 'подхода', 'подходов')}</span>
         </div>
         <h3 class="workout-title">${escapeHtml(workout.title || 'Тренировка')}</h3>
+        ${timeMeta ? `
+          <div class="workout-time-meta">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="12 7 12 12 15 14"></polyline>
+            </svg>
+            <span>${escapeHtml(timeMeta)}</span>
+          </div>
+        ` : ''}
         ${previewNames ? `<p class="workout-preview">${escapeHtml(previewNames)}</p>` : ''}
       </button>
     `;
@@ -976,6 +1267,102 @@
     dom.summaryMonthLabel.textContent = `${MONTH_NAMES[state.summaryMonth]} ${state.summaryYear}`;
     dom.summaryWorkoutsCount.textContent = String(stats.workoutsCount);
     dom.summarySetsCount.textContent = String(stats.setsCount);
+    dom.summaryTonnageValue.textContent = formatTonnageCompact(stats.tonnageKg);
+
+    const showSets = Boolean(state.settings.showSets);
+    const showTonnage = Boolean(state.settings.showTonnage);
+    dom.summarySetsBtn.classList.toggle('hidden', !showSets);
+    dom.summaryTonnageBtn.classList.toggle('hidden', !showTonnage);
+
+    const visibleCount = 1 + (showSets ? 1 : 0) + (showTonnage ? 1 : 0);
+    dom.monthStatsGrid.classList.remove('cols-1', 'cols-2', 'cols-3');
+    dom.monthStatsGrid.classList.add(`cols-${visibleCount}`);
+  }
+
+  // Детализация: тоннаж за месяц (по не-кардио подходам)
+  function openMonthTonnageBreakdown() {
+    const monthWorkouts = getWorkoutsForMonth(state.summaryYear, state.summaryMonth);
+    const monthTitle = `${MONTH_NAMES[state.summaryMonth]} ${state.summaryYear}`;
+
+    const groupMap = new Map();
+    let totalTonnage = 0;
+
+    for (const w of monthWorkouts) {
+      for (const ex of w.exercises || []) {
+        const info = resolveExerciseInfo(ex);
+        if (isCardioGroup(info.muscleGroup)) continue;
+
+        let exTonnage = 0;
+        for (const set of ex.sets || []) {
+          exTonnage += calculateSetTonnage(set);
+        }
+        if (exTonnage <= 0) continue;
+
+        const group = info.muscleGroup;
+        const exKey = ex.exerciseId || `name:${info.name.toLowerCase()}`;
+        totalTonnage += exTonnage;
+
+        if (!groupMap.has(group)) {
+          groupMap.set(group, { group, totalTonnage: 0, exercises: new Map() });
+        }
+        const gEntry = groupMap.get(group);
+        gEntry.totalTonnage += exTonnage;
+
+        if (!gEntry.exercises.has(exKey)) {
+          gEntry.exercises.set(exKey, { name: info.name, tonnage: 0 });
+        }
+        gEntry.exercises.get(exKey).tonnage += exTonnage;
+      }
+    }
+
+    dom.summaryDetailTitle.textContent = 'Тоннаж';
+    dom.summaryDetailSubtitle.textContent = `${monthTitle} · ${formatTonnageFull(totalTonnage)}`;
+
+    if (totalTonnage <= 0) {
+      dom.summaryDetailBody.innerHTML = '<div class="picker-empty">В этом месяце пока нет подходов с весом и повторениями.</div>';
+      openModal('modal-summary-detail');
+      return;
+    }
+
+    const groups = Array.from(groupMap.values()).sort((a, b) => {
+      if (b.totalTonnage !== a.totalTonnage) return b.totalTonnage - a.totalTonnage;
+      return MUSCLE_GROUPS.indexOf(a.group) - MUSCLE_GROUPS.indexOf(b.group);
+    });
+
+    dom.summaryDetailBody.innerHTML = groups
+      .map((g, idx) => {
+        const exRows = Array.from(g.exercises.values())
+          .sort((a, b) => (b.tonnage !== a.tonnage ? b.tonnage - a.tonnage : a.name.localeCompare(b.name, 'ru')))
+          .map(
+            (ex) => `
+              <div class="summary-set-row">
+                <span class="summary-set-row-name">${escapeHtml(ex.name)}</span>
+                <span class="summary-set-row-badge">${escapeHtml(formatTonnageFull(ex.tonnage))}</span>
+              </div>
+            `
+          )
+          .join('');
+
+        return `
+          <div class="group-accordion ${idx === 0 ? 'open' : ''}">
+            <button class="group-accordion-header" type="button" data-toggle-summary-group>
+              <div class="group-accordion-left">
+                <svg class="group-accordion-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+                <span class="group-accordion-title">${escapeHtml(g.group)}</span>
+              </div>
+              <span class="group-accordion-count">${escapeHtml(formatTonnageCompact(g.totalTonnage))}</span>
+            </button>
+            <div class="group-accordion-body">
+              ${exRows}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    openModal('modal-summary-detail');
   }
 
   // Детализация: тренировки за месяц (сгруппированы по названию с переходом к тренировке)
@@ -1012,11 +1399,13 @@
           .map((w) => {
             const exCount = (w.exercises || []).length;
             const setsCount = (w.exercises || []).reduce((sum, ex) => sum + (ex.sets ? ex.sets.length : 0), 0);
+            const dur = getWorkoutDurationMinutes(w);
+            const durSuffix = dur !== null ? ` · ${formatDuration(dur)}` : '';
             return `
               <button class="summary-workout-row" type="button" data-summary-open-workout="${escapeHtml(w.id)}">
                 <div class="summary-workout-row-info">
                   <span class="summary-workout-row-date">${escapeHtml(formatWorkoutDate(w.date))}</span>
-                  <span class="summary-workout-row-meta">${exCount} упр. · ${setsCount} ${pluralize(setsCount, 'подход', 'подхода', 'подходов')}</span>
+                  <span class="summary-workout-row-meta">${exCount} упр. · ${setsCount} ${pluralize(setsCount, 'подход', 'подхода', 'подходов')}${escapeHtml(durSuffix)}</span>
                 </div>
                 <svg class="picker-trigger-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="9 18 15 12 9 6"></polyline>
@@ -1166,6 +1555,7 @@
 
     const exCount = (workout.exercises || []).length;
     const setsCount = (workout.exercises || []).reduce((sum, ex) => sum + (ex.sets ? ex.sets.length : 0), 0);
+    const timeMeta = formatWorkoutTimeMeta(workout);
 
     const exercisesHtml = (workout.exercises || [])
       .map((ex) => {
@@ -1255,6 +1645,15 @@
           <span>•</span>
           <span>${setsCount} ${pluralize(setsCount, 'подход', 'подхода', 'подходов')}</span>
         </div>
+        ${timeMeta ? `
+          <div class="detail-time-row">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="12 7 12 12 15 14"></polyline>
+            </svg>
+            <span>${escapeHtml(timeMeta)}</span>
+          </div>
+        ` : ''}
       </div>
 
       <div class="detail-exercises">${exercisesHtml}</div>
@@ -1404,6 +1803,8 @@
     state.editor = {
       id: null,
       date: getTodayISO(),
+      startTime: '',
+      endTime: '',
       title: '',
       exercises: [],
     };
@@ -1415,6 +1816,8 @@
     state.editor = hydrateEditorState({
       id: workout.id,
       date: workout.date,
+      startTime: workout.startTime || '',
+      endTime: workout.endTime || '',
       title: workout.title,
       exercises: workout.exercises || [],
     });
@@ -1427,6 +1830,8 @@
     state.editor = {
       id: null,
       date: getTodayISO(),
+      startTime: '',
+      endTime: '',
       title: workout.title || '',
       exercises: clonedExercises,
     };
@@ -1443,6 +1848,8 @@
 
     state.editor.id = null;
     state.editor.date = keepDate;
+    state.editor.startTime = state.editor.startTime || '';
+    state.editor.endTime = state.editor.endTime || '';
     state.editor.title = workout.title || '';
     state.editor.exercises = clonedExercises;
     state.expandedUids = new Set(clonedExercises.length > 0 ? [clonedExercises[0].uid] : []);
@@ -1457,6 +1864,8 @@
     return {
       id: source.id || null,
       date: source.date || getTodayISO(),
+      startTime: parseTimeHHMM(source.startTime || '') ? source.startTime : '',
+      endTime: parseTimeHHMM(source.endTime || '') ? source.endTime : '',
       title: source.title || '',
       exercises: cloneExercisesForEditor(source.exercises),
     };
@@ -1467,9 +1876,41 @@
     dom.editorDateValue.textContent = formatWorkoutDateFull(state.editor.date);
   }
 
+  function updateEditorTimeDisplay() {
+    if (!state.editor) return;
+    const start = state.editor.startTime || '';
+    const end = state.editor.endTime || '';
+
+    if (start) {
+      dom.editorStartTimeValue.textContent = start;
+      dom.editorStartTimeValue.classList.remove('is-placeholder');
+    } else {
+      dom.editorStartTimeValue.textContent = '— : —';
+      dom.editorStartTimeValue.classList.add('is-placeholder');
+    }
+
+    if (end) {
+      dom.editorEndTimeValue.textContent = end;
+      dom.editorEndTimeValue.classList.remove('is-placeholder');
+    } else {
+      dom.editorEndTimeValue.textContent = '— : —';
+      dom.editorEndTimeValue.classList.add('is-placeholder');
+    }
+
+    const duration = calculateDurationMinutes(start, end);
+    if (duration !== null) {
+      dom.editorDurationValue.textContent = formatDuration(duration);
+      dom.editorDurationValue.classList.add('has-value');
+    } else {
+      dom.editorDurationValue.textContent = '—';
+      dom.editorDurationValue.classList.remove('has-value');
+    }
+  }
+
   function renderEditor() {
     if (!state.editor) return;
     updateEditorDateDisplay();
+    updateEditorTimeDisplay();
     dom.editorTitle.value = state.editor.title;
 
     // Кнопка копирования прошлой тренировки отображается при создании новой тренировки
@@ -1764,6 +2205,9 @@
 
     const title = state.editor.title.trim() || 'Тренировка';
     const date = state.editor.date || getTodayISO();
+    const startTime = parseTimeHHMM(state.editor.startTime || '') ? state.editor.startTime : '';
+    const endTime = parseTimeHHMM(state.editor.endTime || '') ? state.editor.endTime : '';
+    const durationMinutes = calculateDurationMinutes(startTime, endTime);
 
     if (state.editor.id) {
       const idx = state.workouts.findIndex((w) => w.id === state.editor.id);
@@ -1771,6 +2215,9 @@
         state.workouts[idx] = {
           ...state.workouts[idx],
           date,
+          startTime,
+          endTime,
+          durationMinutes,
           title,
           exercises: cleanedExercises,
         };
@@ -1780,6 +2227,9 @@
       const newWorkout = {
         id: generateId('w'),
         date,
+        startTime,
+        endTime,
+        durationMinutes,
         title,
         exercises: cleanedExercises,
         createdAt: Date.now(),
@@ -2105,6 +2555,255 @@
     closeModal('modal-date-picker');
   }
 
+  // === Кастомный bottom sheet выбора времени ===
+  function buildTimePickerLists() {
+    const hoursHtml = [];
+    for (let h = 0; h < 24; h++) {
+      const label = String(h).padStart(2, '0');
+      hoursHtml.push(
+        `<button class="tp-option-btn" type="button" role="option" data-tp-hour="${h}">${label}</button>`
+      );
+    }
+    dom.tpHoursList.innerHTML = hoursHtml.join('');
+
+    const minutesHtml = [];
+    for (let m = 0; m < 60; m++) {
+      const label = String(m).padStart(2, '0');
+      minutesHtml.push(
+        `<button class="tp-option-btn" type="button" role="option" data-tp-minute="${m}">${label}</button>`
+      );
+    }
+    dom.tpMinutesList.innerHTML = minutesHtml.join('');
+  }
+
+  function updateTimePickerUI(shouldScroll = false) {
+    const { hour, minute } = state.timePicker;
+    dom.tpPreviewHour.textContent = String(hour).padStart(2, '0');
+    dom.tpPreviewMinute.textContent = String(minute).padStart(2, '0');
+
+    let activeHourBtn = null;
+    dom.tpHoursList.querySelectorAll('[data-tp-hour]').forEach((btn) => {
+      const isActive = Number(btn.dataset.tpHour) === hour;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      if (isActive) activeHourBtn = btn;
+    });
+
+    let activeMinBtn = null;
+    dom.tpMinutesList.querySelectorAll('[data-tp-minute]').forEach((btn) => {
+      const isActive = Number(btn.dataset.tpMinute) === minute;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      if (isActive) activeMinBtn = btn;
+    });
+
+    if (shouldScroll) {
+      requestAnimationFrame(() => {
+        if (activeHourBtn) {
+          dom.tpHoursList.scrollTop = Math.max(
+            0,
+            activeHourBtn.offsetTop - dom.tpHoursList.clientHeight / 2 + activeHourBtn.clientHeight / 2
+          );
+        }
+        if (activeMinBtn) {
+          dom.tpMinutesList.scrollTop = Math.max(
+            0,
+            activeMinBtn.offsetTop - dom.tpMinutesList.clientHeight / 2 + activeMinBtn.clientHeight / 2
+          );
+        }
+      });
+    }
+  }
+
+  function openTimePickerModal(field) {
+    if (!state.editor) return;
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    const currentStr = field === 'end' ? state.editor.endTime : state.editor.startTime;
+    const parsed = parseTimeHHMM(currentStr);
+    const now = new Date();
+
+    state.timePicker = {
+      field,
+      hour: parsed ? parsed.hour : now.getHours(),
+      minute: parsed ? parsed.minute : now.getMinutes(),
+    };
+
+    dom.timePickerTitle.textContent = field === 'end' ? 'Время конца' : 'Время начала';
+    openModal('modal-time-picker');
+    updateTimePickerUI(true);
+  }
+
+  function applySelectedEditorTime(timeStr) {
+    if (!state.editor) return;
+    if (state.timePicker.field === 'end') {
+      state.editor.endTime = timeStr;
+    } else {
+      state.editor.startTime = timeStr;
+    }
+    updateEditorTimeDisplay();
+    saveDraft();
+    haptic('light');
+    closeModal('modal-time-picker');
+  }
+
+  // === Входной экран выбора и экран «Настройки» ===
+  function updateEntryScreenImages() {
+    const altSrc = ENTRY_SLOTS.alt.includes(state.settings.altImage)
+      ? state.settings.altImage
+      : ENTRY_SLOTS.alt[0];
+    const gryazSrc = ENTRY_SLOTS.gryaz.includes(state.settings.gryazImage)
+      ? state.settings.gryazImage
+      : ENTRY_SLOTS.gryaz[0];
+
+    dom.entryFallbackPathAlt.textContent = altSrc;
+    dom.entryFallbackPathGryaz.textContent = gryazSrc;
+    bindImageFallback(dom.entryImgAlt, dom.entryCardAlt, altSrc);
+    bindImageFallback(dom.entryImgGryaz, dom.entryCardGryaz, gryazSrc);
+  }
+
+  function showEntryScreen() {
+    updateEntryScreenImages();
+    state.entryScreenVisible = true;
+    dom.entryScreen.classList.remove('closing');
+    dom.entryScreen.classList.remove('hidden');
+    syncTelegramButtons();
+  }
+
+  function handleEntryChoice(choice) {
+    if (choice !== 'alt' && choice !== 'gryaz') return;
+    if (!state.entryScreenVisible || dom.entryScreen.classList.contains('closing')) return;
+
+    state.entryStats[choice] = (state.entryStats[choice] || 0) + 1;
+    saveEntryStats();
+    haptic('medium');
+
+    dom.entryScreen.classList.add('closing');
+    setTimeout(() => {
+      dom.entryScreen.classList.add('hidden');
+      dom.entryScreen.classList.remove('closing');
+      state.entryScreenVisible = false;
+      navigate('calendar');
+    }, 240);
+  }
+
+  function renderSettings() {
+    dom.settingShowTonnage.checked = Boolean(state.settings.showTonnage);
+    dom.settingShowSets.checked = Boolean(state.settings.showSets);
+    dom.settingShowEntry.checked = Boolean(state.settings.showEntryScreen);
+
+    const showEntryBlock = Boolean(state.settings.showEntryScreen);
+    dom.settingsEntryBlock.classList.toggle('hidden', !showEntryBlock);
+
+    dom.settingsCountAlt.textContent = String(state.entryStats.alt || 0);
+    dom.settingsCountGryaz.textContent = String(state.entryStats.gryaz || 0);
+
+    const activeAlt = ENTRY_SLOTS.alt.includes(state.settings.altImage)
+      ? state.settings.altImage
+      : ENTRY_SLOTS.alt[0];
+    const activeGryaz = ENTRY_SLOTS.gryaz.includes(state.settings.gryazImage)
+      ? state.settings.gryazImage
+      : ENTRY_SLOTS.gryaz[0];
+
+    bindImageFallback(dom.settingsStatImgAlt, dom.settingsStatThumbAlt, activeAlt);
+    bindImageFallback(dom.settingsStatImgGryaz, dom.settingsStatThumbGryaz, activeGryaz);
+
+    const syncSlotGrid = (gridEl, allowedPaths, activeSrc) => {
+      if (!gridEl) return;
+      gridEl.querySelectorAll('[data-slot-src]').forEach((btn) => {
+        const src = btn.dataset.slotSrc;
+        if (!allowedPaths.includes(src)) return;
+        const isActive = src === activeSrc;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        const thumbWrap = btn.querySelector('[data-slot-thumb]');
+        const img = thumbWrap ? thumbWrap.querySelector('img') : null;
+        if (img && thumbWrap) {
+          bindImageFallback(img, thumbWrap, src);
+        }
+      });
+    };
+
+    syncSlotGrid(dom.slotGridAlt, ENTRY_SLOTS.alt, activeAlt);
+    syncSlotGrid(dom.slotGridGryaz, ENTRY_SLOTS.gryaz, activeGryaz);
+  }
+
+  function selectSlotImage(slotKey, src) {
+    const allowed = ENTRY_SLOTS[slotKey];
+    if (!allowed || !allowed.includes(src)) return;
+
+    if (slotKey === 'alt') {
+      state.settings.altImage = src;
+    } else if (slotKey === 'gryaz') {
+      state.settings.gryazImage = src;
+    } else {
+      return;
+    }
+
+    saveSettings();
+    updateEntryScreenImages();
+    renderSettings();
+    haptic('selection');
+  }
+
+  function fallbackCopyText(text) {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.left = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.select();
+    let copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch (_) {
+      copied = false;
+    }
+    document.body.removeChild(textarea);
+    return copied;
+  }
+
+  async function shareEntryStats() {
+    const altCount = state.entryStats.alt || 0;
+    const gryazCount = state.entryStats.gryaz || 0;
+    const total = altCount + gryazCount;
+    const text = `Статистика выбора:\n• Альтушка: ${altCount}\n• Грязнулька: ${gryazCount}\nВсего выборов: ${total}`;
+
+    if (navigator.share && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Статистика выбора',
+          text,
+        });
+        haptic('success');
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        haptic('success');
+        showToast('Статистика скопирована');
+        return;
+      } catch (_) {}
+    }
+
+    if (fallbackCopyText(text)) {
+      haptic('success');
+      showToast('Статистика скопирована');
+    } else {
+      haptic('error');
+      showToast('Не удалось скопировать статистику');
+    }
+  }
+
   // Модалка копирования прошлой тренировки
   function openCopyWorkoutModal() {
     const sorted = getSortedWorkouts();
@@ -2414,7 +3113,7 @@
     });
 
     document.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) {
+      if (state.entryScreenVisible || e.touches.length !== 1) {
         swipeState = null;
         return;
       }
@@ -2508,7 +3207,7 @@
         return;
       }
 
-      // Свайп между вкладками «Календарь» и «Упражнения»
+      // Свайп между вкладками «Календарь», «Упражнения» и «Настройки»
       if (ctx.startScreen === 'calendar' && dx < -SWIPE_MIN_DISTANCE) {
         lastSwipeTimestamp = Date.now();
         haptic('selection');
@@ -2517,6 +3216,14 @@
         lastSwipeTimestamp = Date.now();
         haptic('selection');
         navigate('calendar');
+      } else if (ctx.startScreen === 'exercises' && dx < -SWIPE_MIN_DISTANCE) {
+        lastSwipeTimestamp = Date.now();
+        haptic('selection');
+        navigate('settings');
+      } else if (ctx.startScreen === 'settings' && dx > SWIPE_MIN_DISTANCE) {
+        lastSwipeTimestamp = Date.now();
+        haptic('selection');
+        navigate('exercises');
       }
     }, { passive: true });
   }
@@ -2579,6 +3286,11 @@
     dom.summarySetsBtn.addEventListener('click', () => {
       haptic('light');
       openMonthSetsBreakdown();
+    });
+
+    dom.summaryTonnageBtn.addEventListener('click', () => {
+      haptic('light');
+      openMonthTonnageBreakdown();
     });
 
     // Модалка детализации итогов: аккордеоны и переход к тренировке
@@ -2734,10 +3446,96 @@
       }
     });
 
-    // Редактор: шапка (кастомная дата, название, копирование прошлой тренировки)
+    // Редактор: шапка (кастомная дата, время начала/конца, название, копирование)
     dom.editorDateBtn.addEventListener('click', () => {
       haptic('light');
       openDatePickerModal();
+    });
+
+    dom.editorStartTimeBtn.addEventListener('click', () => {
+      haptic('light');
+      openTimePickerModal('start');
+    });
+
+    dom.editorEndTimeBtn.addEventListener('click', () => {
+      haptic('light');
+      openTimePickerModal('end');
+    });
+
+    // Кастомный пикер времени
+    dom.tpHoursList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tp-hour]');
+      if (!btn) return;
+      state.timePicker.hour = Number(btn.dataset.tpHour);
+      haptic('selection');
+      updateTimePickerUI(false);
+    });
+
+    dom.tpMinutesList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tp-minute]');
+      if (!btn) return;
+      state.timePicker.minute = Number(btn.dataset.tpMinute);
+      haptic('selection');
+      updateTimePickerUI(false);
+    });
+
+    dom.timePickerNowBtn.addEventListener('click', () => {
+      const now = new Date();
+      state.timePicker.hour = now.getHours();
+      state.timePicker.minute = now.getMinutes();
+      haptic('selection');
+      updateTimePickerUI(true);
+    });
+
+    dom.timePickerClearBtn.addEventListener('click', () => {
+      applySelectedEditorTime('');
+    });
+
+    dom.timePickerApplyBtn.addEventListener('click', () => {
+      const formatted = formatTimeHHMM(state.timePicker.hour, state.timePicker.minute);
+      applySelectedEditorTime(formatted);
+    });
+
+    // Входной экран выбора
+    dom.entryScreen.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-entry-choice]');
+      if (!card) return;
+      handleEntryChoice(card.dataset.entryChoice);
+    });
+
+    // Настройки: тумблеры, выбор фото строго по слотам и кнопка поделиться
+    dom.settingShowTonnage.addEventListener('change', (e) => {
+      state.settings.showTonnage = Boolean(e.target.checked);
+      saveSettings();
+      renderMonthSummary();
+      haptic('selection');
+    });
+
+    dom.settingShowSets.addEventListener('change', (e) => {
+      state.settings.showSets = Boolean(e.target.checked);
+      saveSettings();
+      renderMonthSummary();
+      haptic('selection');
+    });
+
+    dom.settingShowEntry.addEventListener('change', (e) => {
+      state.settings.showEntryScreen = Boolean(e.target.checked);
+      saveSettings();
+      renderSettings();
+      haptic('selection');
+    });
+
+    [dom.slotGridAlt, dom.slotGridGryaz].forEach((grid) => {
+      grid.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-slot-key][data-slot-src]');
+        if (!btn) return;
+        selectSlotImage(btn.dataset.slotKey, btn.dataset.slotSrc);
+      });
+    });
+
+    dom.shareEntryStatsBtn.addEventListener('click', () => {
+      haptic('light');
+      shareEntryStats();
     });
 
     dom.editorTitle.addEventListener('input', (e) => {
@@ -3110,6 +3908,7 @@
       dom.modalDialog,
       dom.modalGroupPicker,
       dom.modalDatePicker,
+      dom.modalTimePicker,
       dom.modalMonthPicker,
       dom.modalNumpad,
     ].forEach((overlay) => {
@@ -3160,8 +3959,12 @@
     initTelegram();
     renderAppVersion();
     loadStorage();
+    buildTimePickerLists();
     bindEvents();
     navigate('calendar');
+    if (state.settings.showEntryScreen) {
+      showEntryScreen();
+    }
   }
 
   init();

@@ -6,9 +6,47 @@
   <meta name="color-scheme" content="dark" />
   <title>Календарь</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Входной экран выбора -->
+  <div id="entry-screen" class="entry-screen hidden" role="dialog" aria-modal="true" aria-label="Выбор при входе">
+    <button id="entry-card-alt" class="entry-card entry-card-left" type="button" data-entry-choice="alt">
+      <img id="entry-img-alt" class="entry-card-img" src="assets/alt_1.jpg" alt="Альтушка" />
+      <div class="entry-card-fallback" aria-hidden="true">
+        <div class="entry-fallback-icon">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+            <polyline points="21 15 16 10 5 21"></polyline>
+          </svg>
+        </div>
+        <span id="entry-fallback-path-alt" class="entry-fallback-path">assets/alt_1.jpg</span>
+      </div>
+      <div class="entry-card-scrim" aria-hidden="true"></div>
+      <span class="entry-card-label">Альтушка</span>
+    </button>
+
+    <button id="entry-card-gryaz" class="entry-card entry-card-right" type="button" data-entry-choice="gryaz">
+      <img id="entry-img-gryaz" class="entry-card-img" src="assets/gryaz_1.jpg" alt="Грязнулька" />
+      <div class="entry-card-fallback" aria-hidden="true">
+        <div class="entry-fallback-icon">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+            <polyline points="21 15 16 10 5 21"></polyline>
+          </svg>
+        </div>
+        <span id="entry-fallback-path-gryaz" class="entry-fallback-path">assets/gryaz_1.jpg</span>
+      </div>
+      <div class="entry-card-scrim" aria-hidden="true"></div>
+      <span class="entry-card-label">Грязнулька</span>
+    </button>
+  </div>
+
   <div id="app" class="app">
     <!-- Верхняя панель -->
     <header id="topbar" class="topbar">
@@ -60,7 +98,7 @@
               </button>
             </div>
           </div>
-          <div class="month-stats-grid">
+          <div id="month-stats-grid" class="month-stats-grid cols-3">
             <button id="summary-workouts-btn" class="month-stat-item month-stat-btn" type="button" aria-label="Детализация тренировок за месяц">
               <span id="summary-workouts-count" class="month-stat-value">0</span>
               <span class="month-stat-label">
@@ -74,6 +112,15 @@
               <span id="summary-sets-count" class="month-stat-value">0</span>
               <span class="month-stat-label">
                 <span>Подходы</span>
+                <svg class="stat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </span>
+            </button>
+            <button id="summary-tonnage-btn" class="month-stat-item month-stat-btn" type="button" aria-label="Детализация тоннажа за месяц">
+              <span id="summary-tonnage-value" class="month-stat-value">0 кг</span>
+              <span class="month-stat-label">
+                <span>Тоннаж</span>
                 <svg class="stat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="9 18 15 12 9 6"></polyline>
                 </svg>
@@ -98,8 +145,6 @@
           <p class="empty-desc">Записывайте рабочие веса и повторения, чтобы видеть прогресс от тренировки к тренировке.</p>
           <button id="empty-create-btn" class="btn btn-primary" type="button">Создать первую тренировку</button>
         </div>
-
-        <footer class="app-version" data-app-version></footer>
       </section>
 
       <!-- 1.1. Экран подробного просмотра тренировки -->
@@ -132,8 +177,6 @@
           <p id="exercises-empty-desc" class="empty-desc">По вашему запросу упражнения не найдены.</p>
           <button id="empty-add-exercise-btn" class="btn btn-primary" type="button">+ Добавить упражнение</button>
         </div>
-
-        <footer class="app-version" data-app-version></footer>
       </section>
 
       <!-- 3. Экран «Создание / редактирование тренировки» -->
@@ -150,6 +193,32 @@
                 <line x1="3" y1="10" x2="21" y2="10"></line>
               </svg>
             </button>
+          </div>
+          <div class="editor-time-row">
+            <div class="field-group">
+              <label class="field-label" for="editor-start-time-btn">Время начала</label>
+              <button id="editor-start-time-btn" class="input custom-picker-trigger time-picker-trigger" type="button" aria-haspopup="dialog">
+                <span id="editor-start-time-value" class="custom-picker-value is-placeholder">— : —</span>
+                <svg class="picker-trigger-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <polyline points="12 7 12 12 15 14"></polyline>
+                </svg>
+              </button>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="editor-end-time-btn">Время конца</label>
+              <button id="editor-end-time-btn" class="input custom-picker-trigger time-picker-trigger" type="button" aria-haspopup="dialog">
+                <span id="editor-end-time-value" class="custom-picker-value is-placeholder">— : —</span>
+                <svg class="picker-trigger-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <polyline points="12 7 12 12 15 14"></polyline>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="editor-duration-row">
+            <span class="editor-duration-label">Длительность</span>
+            <span id="editor-duration-value" class="editor-duration-value">—</span>
           </div>
           <div class="field-group">
             <label class="field-label" for="editor-title">Название тренировки</label>
@@ -178,6 +247,150 @@
         <div id="editor-save-wrap" class="editor-save-wrap">
           <button id="editor-save-btn" class="btn btn-primary btn-block btn-lg" type="button">Сохранить тренировку</button>
         </div>
+      </section>
+      <!-- 4. Экран «Настройки» -->
+      <section id="screen-settings" class="screen" aria-label="Настройки">
+        <div class="settings-stack">
+          <div class="card settings-card">
+            <div class="settings-section-title">Итоги месяца</div>
+            <label class="setting-row" for="setting-show-tonnage">
+              <div class="setting-row-text">
+                <span class="setting-row-title">Показывать тоннаж</span>
+                <span class="setting-row-desc">Сумма вес × повторения (без кардио)</span>
+              </div>
+              <span class="switch">
+                <input id="setting-show-tonnage" type="checkbox" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+            <div class="setting-divider"></div>
+            <label class="setting-row" for="setting-show-sets">
+              <div class="setting-row-text">
+                <span class="setting-row-title">Показывать подходы</span>
+                <span class="setting-row-desc">Количество подходов в «Итогах месяца»</span>
+              </div>
+              <span class="switch">
+                <input id="setting-show-sets" type="checkbox" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="card settings-card">
+            <div class="settings-section-title">Входной экран</div>
+            <label class="setting-row" for="setting-show-entry">
+              <div class="setting-row-text">
+                <span class="setting-row-title">Входной экран выбора</span>
+                <span class="setting-row-desc">Показывать экран выбора при запуске и статистику</span>
+              </div>
+              <span class="switch">
+                <input id="setting-show-entry" type="checkbox" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
+
+          <div id="settings-entry-block" class="card settings-card">
+            <div class="settings-section-title">Статистика выбора и фото</div>
+
+            <div class="entry-stats-grid">
+              <div class="entry-stat-box">
+                <div id="settings-stat-thumb-alt" class="entry-stat-thumb">
+                  <img id="settings-stat-img-alt" class="entry-thumb-img" src="assets/alt_1.jpg" alt="Альтушка" />
+                  <span class="entry-thumb-fallback" aria-hidden="true">А</span>
+                </div>
+                <div class="entry-stat-info">
+                  <span class="entry-stat-name">Альтушка</span>
+                  <span id="settings-count-alt" class="entry-stat-count">0</span>
+                </div>
+              </div>
+
+              <div class="entry-stat-box">
+                <div id="settings-stat-thumb-gryaz" class="entry-stat-thumb">
+                  <img id="settings-stat-img-gryaz" class="entry-thumb-img" src="assets/gryaz_1.jpg" alt="Грязнулька" />
+                  <span class="entry-thumb-fallback" aria-hidden="true">Г</span>
+                </div>
+                <div class="entry-stat-info">
+                  <span class="entry-stat-name">Грязнулька</span>
+                  <span id="settings-count-gryaz" class="entry-stat-count">0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="slot-selector-group">
+              <div class="slot-selector-label">Фото слева — Альтушка</div>
+              <div id="slot-grid-alt" class="slot-options-grid">
+                <button class="slot-option-btn" type="button" data-slot-key="alt" data-slot-src="assets/alt_1.jpg" aria-pressed="false">
+                  <div class="slot-thumb-wrap" data-slot-thumb>
+                    <img class="entry-thumb-img" src="assets/alt_1.jpg" alt="Альтушка 1" />
+                    <span class="slot-thumb-fallback" aria-hidden="true">alt_1.jpg</span>
+                  </div>
+                  <span class="slot-option-caption">Фото 1</span>
+                  <span class="slot-check-badge" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </span>
+                </button>
+                <button class="slot-option-btn" type="button" data-slot-key="alt" data-slot-src="assets/alt_2.jpg" aria-pressed="false">
+                  <div class="slot-thumb-wrap" data-slot-thumb>
+                    <img class="entry-thumb-img" src="assets/alt_2.jpg" alt="Альтушка 2" />
+                    <span class="slot-thumb-fallback" aria-hidden="true">alt_2.jpg</span>
+                  </div>
+                  <span class="slot-option-caption">Фото 2</span>
+                  <span class="slot-check-badge" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="slot-selector-group">
+              <div class="slot-selector-label">Фото справа — Грязнулька</div>
+              <div id="slot-grid-gryaz" class="slot-options-grid">
+                <button class="slot-option-btn" type="button" data-slot-key="gryaz" data-slot-src="assets/gryaz_1.jpg" aria-pressed="false">
+                  <div class="slot-thumb-wrap" data-slot-thumb>
+                    <img class="entry-thumb-img" src="assets/gryaz_1.jpg" alt="Грязнулька 1" />
+                    <span class="slot-thumb-fallback" aria-hidden="true">gryaz_1.jpg</span>
+                  </div>
+                  <span class="slot-option-caption">Фото 1</span>
+                  <span class="slot-check-badge" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </span>
+                </button>
+                <button class="slot-option-btn" type="button" data-slot-key="gryaz" data-slot-src="assets/gryaz_2.jpg" aria-pressed="false">
+                  <div class="slot-thumb-wrap" data-slot-thumb>
+                    <img class="entry-thumb-img" src="assets/gryaz_2.jpg" alt="Грязнулька 2" />
+                    <span class="slot-thumb-fallback" aria-hidden="true">gryaz_2.jpg</span>
+                  </div>
+                  <span class="slot-option-caption">Фото 2</span>
+                  <span class="slot-check-badge" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <button id="share-entry-stats-btn" class="btn btn-copy-trigger btn-block share-stats-btn" type="button">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="18" cy="5" r="3"></circle>
+                <circle cx="6" cy="12" r="3"></circle>
+                <circle cx="18" cy="19" r="3"></circle>
+                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+              </svg>
+              <span>Поделиться статистикой</span>
+            </button>
+          </div>
+        </div>
+
+        <footer class="app-version settings-version">Версия <span data-app-version></span></footer>
       </section>
     </main>
 
@@ -212,6 +425,14 @@
           <line x1="6.5" y1="12" x2="17.5" y2="12"></line>
         </svg>
         <span>Упражнения</span>
+      </button>
+
+      <button class="nav-item" type="button" data-nav="settings">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>Настройки</span>
       </button>
     </nav>
   </div>
@@ -469,6 +690,46 @@
           </button>
         </div>
         <button id="numpad-done-btn" class="btn btn-primary btn-block btn-lg numpad-done-btn" type="button">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка (bottom sheet): кастомный выбор времени -->
+  <div id="modal-time-picker" class="modal-overlay modal-top-layer hidden" role="dialog" aria-modal="true" aria-labelledby="time-picker-title">
+    <div class="modal-sheet time-picker-sheet">
+      <div class="modal-handle"></div>
+      <div class="modal-header">
+        <button class="back-btn" type="button" data-close-modal="modal-time-picker" aria-label="Назад">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Назад</span>
+        </button>
+        <h2 id="time-picker-title" class="modal-title">Время</h2>
+        <button id="time-picker-now-btn" class="tp-now-btn" type="button">Сейчас</button>
+      </div>
+      <div class="modal-body time-picker-body">
+        <div class="tp-preview" aria-live="polite">
+          <span id="tp-preview-hour" class="tp-preview-digit">00</span>
+          <span class="tp-preview-colon">:</span>
+          <span id="tp-preview-minute" class="tp-preview-digit">00</span>
+        </div>
+
+        <div class="tp-columns">
+          <div class="tp-col">
+            <div class="tp-col-label">Часы</div>
+            <div id="tp-hours-list" class="tp-col-list" role="listbox" aria-label="Часы"></div>
+          </div>
+          <div class="tp-col">
+            <div class="tp-col-label">Минуты</div>
+            <div id="tp-minutes-list" class="tp-col-list" role="listbox" aria-label="Минуты"></div>
+          </div>
+        </div>
+
+        <div class="tp-actions">
+          <button id="time-picker-clear-btn" class="btn btn-cancel" type="button">Очистить</button>
+          <button id="time-picker-apply-btn" class="btn btn-primary" type="button">Готово</button>
+        </div>
       </div>
     </div>
   </div>
