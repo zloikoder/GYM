@@ -61,18 +61,24 @@
             </div>
           </div>
           <div class="month-stats-grid">
-            <div class="month-stat-item">
+            <button id="summary-workouts-btn" class="month-stat-item month-stat-btn" type="button" aria-label="Детализация тренировок за месяц">
               <span id="summary-workouts-count" class="month-stat-value">0</span>
-              <span class="month-stat-label">Тренировки</span>
-            </div>
-            <div class="month-stat-item">
+              <span class="month-stat-label">
+                <span>Тренировки</span>
+                <svg class="stat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </span>
+            </button>
+            <button id="summary-sets-btn" class="month-stat-item month-stat-btn" type="button" aria-label="Детализация подходов за месяц">
               <span id="summary-sets-count" class="month-stat-value">0</span>
-              <span class="month-stat-label">Подходы</span>
-            </div>
-            <div class="month-stat-item">
-              <span id="summary-tonnage" class="month-stat-value">0 кг</span>
-              <span class="month-stat-label">Тоннаж</span>
-            </div>
+              <span class="month-stat-label">
+                <span>Подходы</span>
+                <svg class="stat-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </span>
+            </button>
           </div>
         </div>
 
@@ -208,6 +214,26 @@
         <span>Упражнения</span>
       </button>
     </nav>
+  </div>
+
+  <!-- Модалка: детализация итогов месяца (тренировки / подходы) -->
+  <div id="modal-summary-detail" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="summary-detail-title">
+    <div class="modal-sheet">
+      <div class="modal-handle"></div>
+      <div class="modal-header">
+        <button class="back-btn" type="button" data-close-modal="modal-summary-detail" aria-label="Назад">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Назад</span>
+        </button>
+        <h2 id="summary-detail-title" class="modal-title">Итоги месяца</h2>
+      </div>
+      <div class="modal-body">
+        <div id="summary-detail-subtitle" class="summary-detail-subtitle"></div>
+        <div id="summary-detail-body" class="group-list"></div>
+      </div>
+    </div>
   </div>
 
   <!-- Модалка: выбор прошлой тренировки для копирования -->

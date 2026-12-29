@@ -74,6 +74,7 @@ button {
   padding: 0;
   appearance: none;
   -webkit-appearance: none;
+  touch-action: pan-y;
 }
 
 /* Явные стили всех полей ввода для защиты от системных тем WebView */
@@ -129,6 +130,7 @@ textarea:focus {
   padding: calc(8px + var(--safe-top)) 14px 8px;
   background-color: var(--bg-alt);
   border-bottom: 1px solid var(--border);
+  touch-action: pan-y;
 }
 
 .topbar-title {
@@ -147,6 +149,29 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.topbar-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--hint);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.topbar-action-btn:active {
+  transform: scale(0.96);
+  background-color: var(--destructive-soft);
+  color: var(--destructive);
+  border-color: rgba(220, 38, 38, 0.45);
 }
 
 /* Крупная контрастная кнопка «← Назад» */
@@ -411,6 +436,7 @@ textarea:focus {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 14px;
+  touch-action: pan-y;
 }
 
 /* === Баннер черновика === */
@@ -424,6 +450,7 @@ textarea:focus {
   border-radius: var(--radius-md);
   background-color: var(--accent-soft);
   border: 1px solid var(--border-accent);
+  touch-action: pan-y;
 }
 
 .draft-banner-info {
@@ -464,6 +491,7 @@ textarea:focus {
   padding: 12px 14px;
   border-color: rgba(158, 27, 50, 0.34);
   background: linear-gradient(180deg, rgba(158, 27, 50, 0.1) 0%, var(--surface) 64%);
+  touch-action: pan-y;
 }
 
 .month-summary-header {
@@ -523,8 +551,8 @@ textarea:focus {
 
 .month-stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .month-stat-item {
@@ -532,15 +560,23 @@ textarea:focus {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 9px 6px;
+  padding: 11px 10px;
   border-radius: var(--radius-sm);
   background-color: var(--bg-alt);
   border: 1px solid var(--border);
   min-width: 0;
+  width: 100%;
+  transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.month-stat-btn:active {
+  transform: scale(0.98);
+  border-color: var(--border-accent);
+  background-color: var(--accent-soft);
 }
 
 .month-stat-value {
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--text);
   line-height: 1.2;
@@ -551,11 +587,99 @@ textarea:focus {
 }
 
 .month-stat-label {
-  margin-top: 3px;
-  font-size: 11px;
+  margin-top: 4px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--hint);
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.stat-chevron {
+  color: var(--accent-bright);
+  opacity: 0.85;
+}
+
+/* Детализация итогов месяца (bottom sheet) */
+.summary-detail-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hint);
+  padding: 0 2px 2px;
+}
+
+.summary-workout-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-align: left;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.summary-workout-row:active {
+  transform: scale(0.985);
+  background-color: var(--accent-soft);
+  border-color: var(--border-accent);
+}
+
+.summary-workout-row-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.summary-workout-row-date {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent-bright);
+}
+
+.summary-workout-row-meta {
+  display: block;
+  font-size: 12px;
+  color: var(--hint);
+  margin-top: 2px;
+}
+
+.summary-set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.summary-set-row-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  flex: 1;
+  word-break: break-word;
+}
+
+.summary-set-row-badge {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-bright);
+  background-color: var(--accent-soft);
+  border: 1px solid rgba(158, 27, 50, 0.35);
+  padding: 3px 9px;
+  border-radius: 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* === Экран «Календарь» === */
@@ -564,6 +688,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  touch-action: pan-y;
 }
 
 .workout-card {
@@ -578,6 +703,7 @@ textarea:focus {
   border-radius: var(--radius-md);
   padding: 14px 16px;
   transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
+  touch-action: pan-y;
 }
 
 .copy-workout-list .workout-card {
@@ -701,6 +827,7 @@ textarea:focus {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 14px;
+  touch-action: pan-y;
 }
 
 .detail-exercise-name {
@@ -751,7 +878,7 @@ textarea:focus {
 }
 
 .set-num-col {
-  width: 48px;
+  width: 36px;
   color: var(--hint);
   font-weight: 600;
 }
@@ -798,6 +925,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  touch-action: pan-y;
 }
 
 .group-accordion {
@@ -806,6 +934,7 @@ textarea:focus {
   border-radius: var(--radius-md);
   overflow: hidden;
   transition: border-color 0.15s ease;
+  touch-action: pan-y;
 }
 
 .group-accordion.open {
@@ -851,12 +980,17 @@ textarea:focus {
   font-size: 16px;
   font-weight: 700;
   color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .group-accordion-count {
   font-size: 14px;
   font-weight: 600;
   color: var(--hint);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .group-accordion.open .group-accordion-count {
@@ -905,6 +1039,7 @@ textarea:focus {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 5px 6px 5px 12px;
+  touch-action: pan-y;
 }
 
 .exercise-row-main {
@@ -962,6 +1097,7 @@ textarea:focus {
   flex-direction: column;
   gap: 10px;
   margin-bottom: 14px;
+  touch-action: pan-y;
 }
 
 /* Аккордеон упражнения в редакторе тренировки */
@@ -971,6 +1107,7 @@ textarea:focus {
   border-radius: var(--radius-md);
   overflow: hidden;
   transition: border-color 0.15s ease;
+  touch-action: pan-y;
 }
 
 .accordion.open {
@@ -1071,6 +1208,14 @@ textarea:focus {
   font-weight: 600;
   color: var(--hint);
   text-align: center;
+  align-items: end;
+}
+
+.sets-header-row.sets-header-cardio {
+  grid-template-columns: 28px 1fr 1fr 1fr 34px;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.2;
 }
 
 .set-item {
@@ -1087,6 +1232,11 @@ textarea:focus {
   align-items: center;
 }
 
+.set-row.set-row-cardio {
+  grid-template-columns: 28px 1fr 1fr 1fr 34px;
+  gap: 6px;
+}
+
 .set-index {
   width: 32px;
   height: 32px;
@@ -1101,6 +1251,17 @@ textarea:focus {
   justify-content: center;
 }
 
+.set-row-cardio .set-index {
+  width: 28px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.set-row-cardio .icon-btn {
+  width: 34px;
+  height: 36px;
+}
+
 .set-input {
   min-height: 44px;
   padding: 8px 10px;
@@ -1109,8 +1270,17 @@ textarea:focus {
   font-size: 16px;
 }
 
+.set-row-cardio .set-input {
+  padding: 8px 4px;
+  font-size: 15px;
+}
+
 .prev-hint-row {
   padding-left: 40px;
+}
+
+.prev-hint-row.prev-hint-cardio {
+  padding-left: 34px;
 }
 
 .prev-hint-btn {
@@ -1125,6 +1295,7 @@ textarea:focus {
   font-size: 12px;
   font-weight: 600;
   transition: opacity 0.15s ease, transform 0.1s ease;
+  text-align: left;
 }
 
 .prev-hint-btn:active {
@@ -1225,6 +1396,7 @@ textarea:focus {
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
   animation: fadeInOverlay 0.18s ease-out forwards;
+  touch-action: pan-y;
 }
 
 .modal-overlay.closing {
@@ -1338,6 +1510,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  touch-action: pan-y;
 }
 
 /* Кастомный список выбора мышечной группы */

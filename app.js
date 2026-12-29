@@ -2,7 +2,7 @@
   'use strict';
 
   // === Версия приложения ===
-  const APP_VERSION = 'v1.2';
+  const APP_VERSION = 'v1.3';
 
   // === Базовые мышечные группы ===
   const MUSCLE_GROUPS = [
@@ -16,6 +16,7 @@
     'Другое',
   ];
   const DEFAULT_MUSCLE_GROUP = 'Другое';
+  const CARDIO_GROUP = 'Кардио';
 
   const MONTH_NAMES = [
     'Январь',
@@ -50,7 +51,6 @@
   // === Пороги свайпов ===
   const SWIPE_MIN_DISTANCE = 60;
   const SWIPE_HORIZONTAL_RATIO = 1.5;
-  const EDGE_SWIPE_ZONE = 64;
   const MODAL_CLOSE_ANIM_MS = 180;
 
   // === Инициализация Telegram WebApp SDK ===
@@ -75,7 +75,7 @@
     datePickerYear: nowInit.getFullYear(),
     datePickerMonth: nowInit.getMonth(),
     datePickerSelected: getTodayISO(),
-    editor: null, // { id, date, title, exercises: [{ uid, exerciseId, exerciseName, sets: [{ weight, reps }] }] }
+    editor: null, // { id, date, title, exercises: [{ uid, exerciseId, exerciseName, muscleGroup, sets: [...] }] }
     expandedUids: new Set(),
     expandedGroups: new Set(),
     expandedPickerGroups: new Set(),
@@ -87,6 +87,7 @@
 
   const modalCloseTimers = new Map();
   let swipeState = null;
+  let lastSwipeTimestamp = 0;
 
   // === Кэш DOM-элементов ===
   const dom = {
@@ -112,12 +113,19 @@
     summaryPrevMonth: document.getElementById('summary-prev-month'),
     summaryNextMonth: document.getElementById('summary-next-month'),
     summaryMonthLabel: document.getElementById('summary-month-label'),
+    summaryWorkoutsBtn: document.getElementById('summary-workouts-btn'),
+    summarySetsBtn: document.getElementById('summary-sets-btn'),
     summaryWorkoutsCount: document.getElementById('summary-workouts-count'),
     summarySetsCount: document.getElementById('summary-sets-count'),
-    summaryTonnage: document.getElementById('summary-tonnage'),
     workoutsList: document.getElementById('workouts-list'),
     calendarEmpty: document.getElementById('calendar-empty'),
     emptyCreateBtn: document.getElementById('empty-create-btn'),
+
+    // Модалка детализации итогов месяца
+    modalSummaryDetail: document.getElementById('modal-summary-detail'),
+    summaryDetailTitle: document.getElementById('summary-detail-title'),
+    summaryDetailSubtitle: document.getElementById('summary-detail-subtitle'),
+    summaryDetailBody: document.getElementById('summary-detail-body'),
 
     // Детали
     detailContent: document.getElementById('detail-content'),
@@ -243,25 +251,6 @@
     return `${weekdays[date.getDay()]}, ${parsed.day} ${months[parsed.month]} ${parsed.year}`;
   }
 
-  function formatRuNumber(num, maxDecimals = 0) {
-    const factor = Math.pow(10, maxDecimals);
-    const rounded = Math.round(num * factor) / factor;
-    const parts = rounded.toString().split('.');
-    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-    return parts.length > 1 ? `${parts[0]},${parts[1]}` : parts[0];
-  }
-
-  function formatTonnage(kg) {
-    if (!kg || kg <= 0) return '0 кг';
-    if (kg >= 10000) {
-      return `${formatRuNumber(kg / 1000, 1)} т`;
-    }
-    if (kg >= 1000) {
-      return `${formatRuNumber(kg, 0)} кг`;
-    }
-    return `${formatRuNumber(kg, 1)} кг`;
-  }
-
   function pluralize(count, one, few, many) {
     const abs = Math.abs(count) % 100;
     const mod10 = abs % 10;
@@ -271,8 +260,11 @@
     return many;
   }
 
-  function normalizeWeightInput(val) {
-    return String(val ?? '').replace(',', '.').replace(/[^0-9.]/g, '');
+  function normalizeDecimalInput(val) {
+    const raw = String(val ?? '').replace(/,/g, '.').replace(/[^0-9.]/g, '');
+    const firstDot = raw.indexOf('.');
+    if (firstDot === -1) return raw;
+    return raw.slice(0, firstDot + 1) + raw.slice(firstDot + 1).replace(/\./g, '');
   }
 
   function normalizeRepsInput(val) {
@@ -286,11 +278,52 @@
     return DEFAULT_MUSCLE_GROUP;
   }
 
+  function isCardioGroup(group) {
+    return normalizeMuscleGroup(group) === CARDIO_GROUP;
+  }
+
+  function hasCardioSetFields(set) {
+    if (!set || typeof set !== 'object') return false;
+    return (
+      (set.duration !== undefined && set.duration !== null && String(set.duration) !== '') ||
+      (set.incline !== undefined && set.incline !== null && String(set.incline) !== '') ||
+      (set.speed !== undefined && set.speed !== null && String(set.speed) !== '')
+    );
+  }
+
+  function hasStrengthSetFields(set) {
+    if (!set || typeof set !== 'object') return false;
+    return (
+      (set.weight !== undefined && set.weight !== null && String(set.weight) !== '') ||
+      (set.reps !== undefined && set.reps !== null && String(set.reps) !== '')
+    );
+  }
+
+  function createEmptySet(isCardio) {
+    return isCardio
+      ? { duration: '', incline: '', speed: '' }
+      : { weight: '', reps: '' };
+  }
+
   function formatNumber(val) {
     if (val === '' || val === null || val === undefined) return '—';
     const num = Number(val);
     if (Number.isNaN(num)) return String(val);
     return String(num);
+  }
+
+  function formatCardioSetText(set) {
+    const parts = [];
+    if (set.duration !== '' && set.duration !== null && set.duration !== undefined) {
+      parts.push(`${formatNumber(set.duration)} мин`);
+    }
+    if (set.incline !== '' && set.incline !== null && set.incline !== undefined) {
+      parts.push(`${formatNumber(set.incline)}%`);
+    }
+    if (set.speed !== '' && set.speed !== null && set.speed !== undefined) {
+      parts.push(`${formatNumber(set.speed)} км/ч`);
+    }
+    return parts.join(' · ');
   }
 
   let toastTimer = null;
@@ -429,36 +462,85 @@
     localStorage.setItem(STORAGE_KEYS.WORKOUTS, JSON.stringify(state.workouts));
   }
 
+  function isDraftMeaningful(draft) {
+    if (!draft || typeof draft !== 'object') return false;
+    const hasExercises = Array.isArray(draft.exercises) && draft.exercises.length > 0;
+    const hasTitle = typeof draft.title === 'string' && draft.title.trim().length > 0;
+    const hasCustomDate = typeof draft.date === 'string' && draft.date.length > 0 && draft.date !== getTodayISO();
+    return hasExercises || hasTitle || hasCustomDate;
+  }
+
   function loadDraft() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.DRAFT);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return null;
-      return parsed;
+      if (parsed.id) return null; // черновик относится к новой тренировке
+      return isDraftMeaningful(parsed) ? parsed : null;
     } catch (_) {
       return null;
     }
   }
 
+  function serializeSetForStorage(set, isCardio) {
+    if (isCardio) {
+      const out = {
+        duration: set.duration ?? '',
+        incline: set.incline ?? '',
+        speed: set.speed ?? '',
+      };
+      if (!hasCardioSetFields(out) && hasStrengthSetFields(set)) {
+        out.weight = set.weight ?? '';
+        out.reps = set.reps ?? '';
+      }
+      return out;
+    }
+    return {
+      weight: set.weight ?? '',
+      reps: set.reps ?? '',
+    };
+  }
+
   function saveDraft() {
-    if (!state.editor) return;
+    // Автосохранение черновика выполняется для новой тренировки
+    if (!state.editor || state.editor.id) return;
+
+    if (!isDraftMeaningful(state.editor)) {
+      clearDraft();
+      updateEditorTopbarActions();
+      return;
+    }
+
     const payload = {
-      id: state.editor.id || null,
-      date: state.editor.date,
-      title: state.editor.title,
-      exercises: state.editor.exercises.map((item) => ({
-        exerciseId: item.exerciseId,
-        exerciseName: item.exerciseName,
-        sets: item.sets.map((s) => ({ weight: s.weight, reps: s.reps })),
-      })),
+      id: null,
+      date: state.editor.date || getTodayISO(),
+      title: state.editor.title || '',
+      exercises: state.editor.exercises.map((item) => {
+        const info = resolveExerciseInfo(item);
+        const isCardio = isCardioGroup(info.muscleGroup);
+        return {
+          exerciseId: item.exerciseId,
+          exerciseName: info.name,
+          muscleGroup: info.muscleGroup,
+          sets: (item.sets || []).map((s) => serializeSetForStorage(s, isCardio)),
+        };
+      }),
       updatedAt: Date.now(),
     };
     localStorage.setItem(STORAGE_KEYS.DRAFT, JSON.stringify(payload));
+    updateEditorTopbarActions();
   }
 
   function clearDraft() {
     localStorage.removeItem(STORAGE_KEYS.DRAFT);
+  }
+
+  function syncEditorInputsToState() {
+    if (!state.editor) return;
+    if (dom.editorTitle) {
+      state.editor.title = dom.editorTitle.value;
+    }
   }
 
   // === Бизнес-логика данных ===
@@ -475,9 +557,12 @@
         isDeleted: false,
       };
     }
+    const inferredGroup = workoutExercise.muscleGroup
+      ? normalizeMuscleGroup(workoutExercise.muscleGroup)
+      : ((workoutExercise.sets || []).some(hasCardioSetFields) ? CARDIO_GROUP : DEFAULT_MUSCLE_GROUP);
     return {
       name: workoutExercise.exerciseName || 'Удалённое упражнение',
-      muscleGroup: DEFAULT_MUSCLE_GROUP,
+      muscleGroup: inferredGroup,
       isDeleted: true,
     };
   }
@@ -489,29 +574,25 @@
     });
   }
 
-  function getMonthStats(year, monthIndex) {
+  function getWorkoutsForMonth(year, monthIndex) {
     const prefix = `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
-    let workoutsCount = 0;
-    let setsCount = 0;
-    let tonnage = 0;
+    return getSortedWorkouts().filter((w) => w && typeof w.date === 'string' && w.date.startsWith(prefix));
+  }
 
-    for (const w of state.workouts) {
-      if (!w || typeof w.date !== 'string' || !w.date.startsWith(prefix)) continue;
-      workoutsCount += 1;
+  function getMonthStats(year, monthIndex) {
+    const monthWorkouts = getWorkoutsForMonth(year, monthIndex);
+    let setsCount = 0;
+
+    for (const w of monthWorkouts) {
       for (const ex of w.exercises || []) {
-        const sets = ex.sets || [];
-        setsCount += sets.length;
-        for (const s of sets) {
-          const weight = parseFloat(String(s.weight ?? '').replace(',', '.'));
-          const reps = parseFloat(String(s.reps ?? ''));
-          if (Number.isFinite(weight) && Number.isFinite(reps) && weight > 0 && reps > 0) {
-            tonnage += weight * reps;
-          }
-        }
+        setsCount += (ex.sets || []).length;
       }
     }
 
-    return { workoutsCount, setsCount, tonnage };
+    return {
+      workoutsCount: monthWorkouts.length,
+      setsCount,
+    };
   }
 
   function getExercisesGrouped(exercisesList) {
@@ -549,16 +630,29 @@
     return entries;
   }
 
-  function getPreviousSetHint(exerciseId, setIndex, excludeWorkoutId = null) {
+  function getPreviousSetHint(exerciseId, setIndex, excludeWorkoutId = null, isCardio = false) {
     const history = getExerciseHistory(exerciseId, excludeWorkoutId);
     if (history.length === 0) return null;
     const latest = history[0];
     const prevSet = latest.sets[setIndex];
     if (!prevSet) return null;
-    const hasWeight = prevSet.weight !== '' && prevSet.weight !== null && prevSet.weight !== undefined;
-    const hasReps = prevSet.reps !== '' && prevSet.reps !== null && prevSet.reps !== undefined;
-    if (!hasWeight && !hasReps) return null;
-    return { weight: prevSet.weight ?? '', reps: prevSet.reps ?? '' };
+
+    if (isCardio) {
+      if (!hasCardioSetFields(prevSet)) return null;
+      return {
+        isCardio: true,
+        duration: prevSet.duration ?? '',
+        incline: prevSet.incline ?? '',
+        speed: prevSet.speed ?? '',
+      };
+    }
+
+    if (!hasStrengthSetFields(prevSet)) return null;
+    return {
+      isCardio: false,
+      weight: prevSet.weight ?? '',
+      reps: prevSet.reps ?? '',
+    };
   }
 
   function createExerciseInDirectory(name, muscleGroup = DEFAULT_MUSCLE_GROUP) {
@@ -598,12 +692,13 @@
     state.exercises.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
     saveExercises();
 
-    if (nameChanged) {
+    if (nameChanged || groupChanged) {
       let workoutsChanged = false;
       for (const w of state.workouts) {
         for (const item of w.exercises || []) {
           if (item.exerciseId === id) {
-            item.exerciseName = trimmed;
+            if (nameChanged) item.exerciseName = trimmed;
+            if (groupChanged) item.muscleGroup = normalizedGroup;
             workoutsChanged = true;
           }
         }
@@ -612,7 +707,10 @@
 
       if (state.editor) {
         for (const item of state.editor.exercises) {
-          if (item.exerciseId === id) item.exerciseName = trimmed;
+          if (item.exerciseId === id) {
+            if (nameChanged) item.exerciseName = trimmed;
+            if (groupChanged) item.muscleGroup = normalizedGroup;
+          }
         }
         saveDraft();
       }
@@ -627,9 +725,15 @@
     let workoutsChanged = false;
     for (const w of state.workouts) {
       for (const item of w.exercises || []) {
-        if (item.exerciseId === id && !item.exerciseName) {
-          item.exerciseName = ex.name;
-          workoutsChanged = true;
+        if (item.exerciseId === id) {
+          if (!item.exerciseName) {
+            item.exerciseName = ex.name;
+            workoutsChanged = true;
+          }
+          if (!item.muscleGroup) {
+            item.muscleGroup = normalizeMuscleGroup(ex.muscleGroup);
+            workoutsChanged = true;
+          }
         }
       }
     }
@@ -640,19 +744,77 @@
   }
 
   function cloneExercisesForEditor(rawExercises) {
-    return (rawExercises || []).map((ex) => ({
-      uid: generateId('we'),
-      exerciseId: ex.exerciseId,
-      exerciseName: resolveExerciseInfo(ex).name,
-      sets: (ex.sets && ex.sets.length > 0 ? ex.sets : [{ weight: '', reps: '' }]).map((s) => ({
-        weight: s.weight ?? '',
-        reps: s.reps ?? '',
-      })),
-    }));
+    return (rawExercises || []).map((ex) => {
+      const info = resolveExerciseInfo(ex);
+      const isCardio = isCardioGroup(info.muscleGroup);
+      const sourceSets = ex.sets && ex.sets.length > 0 ? ex.sets : [createEmptySet(isCardio)];
+      return {
+        uid: generateId('we'),
+        exerciseId: ex.exerciseId,
+        exerciseName: info.name,
+        muscleGroup: info.muscleGroup,
+        sets: sourceSets.map((s) => {
+          if (isCardio) {
+            const setObj = {
+              duration: s.duration ?? '',
+              incline: s.incline ?? '',
+              speed: s.speed ?? '',
+            };
+            if (hasStrengthSetFields(s)) {
+              setObj.weight = s.weight ?? '';
+              setObj.reps = s.reps ?? '';
+            }
+            return setObj;
+          }
+          return {
+            weight: s.weight ?? '',
+            reps: s.reps ?? '',
+          };
+        }),
+      };
+    });
   }
 
   // === Навигация ===
+  function updateEditorTopbarActions() {
+    if (state.screen !== 'editor') return;
+    if (state.editor && !state.editor.id && isDraftMeaningful(state.editor)) {
+      if (!document.getElementById('editor-reset-draft-btn')) {
+        dom.topbarRight.innerHTML = '<button id="editor-reset-draft-btn" class="topbar-action-btn" type="button">Сбросить</button>';
+        const btn = document.getElementById('editor-reset-draft-btn');
+        btn.addEventListener('click', async () => {
+          haptic('warning');
+          const confirmed = await openConfirmDialog({
+            title: 'Очистить черновик?',
+            message: 'Введённые упражнения и подходы будут сброшены.',
+            confirmText: 'Очистить',
+            danger: true,
+          });
+          if (!confirmed) return;
+          clearDraft();
+          state.editor = {
+            id: null,
+            date: getTodayISO(),
+            title: '',
+            exercises: [],
+          };
+          state.expandedUids = new Set();
+          renderEditor();
+          updateEditorTopbarActions();
+          haptic('success');
+          showToast('Черновик очищен');
+        });
+      }
+    } else {
+      dom.topbarRight.innerHTML = '';
+    }
+  }
+
   function navigate(targetScreen) {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
     if (state.screen !== targetScreen) {
       if (state.screen === 'calendar' || state.screen === 'exercises') {
         state.previousScreen = state.screen;
@@ -692,6 +854,7 @@
       dom.topbarTitle.textContent = editorHeading;
       document.title = editorHeading;
       renderEditor();
+      updateEditorTopbarActions();
     }
 
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -709,6 +872,10 @@
       return;
     }
     if (state.screen === 'editor') {
+      if (state.editor && !state.editor.id) {
+        syncEditorInputsToState();
+        saveDraft();
+      }
       navigate(state.previousScreen === 'exercises' ? 'exercises' : 'calendar');
     }
   }
@@ -739,13 +906,163 @@
     dom.summaryMonthLabel.textContent = `${MONTH_NAMES[state.summaryMonth]} ${state.summaryYear}`;
     dom.summaryWorkoutsCount.textContent = String(stats.workoutsCount);
     dom.summarySetsCount.textContent = String(stats.setsCount);
-    dom.summaryTonnage.textContent = formatTonnage(stats.tonnage);
+  }
+
+  // Детализация: тренировки за месяц (сгруппированы по названию с переходом к тренировке)
+  function openMonthWorkoutsBreakdown() {
+    const monthWorkouts = getWorkoutsForMonth(state.summaryYear, state.summaryMonth);
+    const monthTitle = `${MONTH_NAMES[state.summaryMonth]} ${state.summaryYear}`;
+    dom.summaryDetailTitle.textContent = 'Тренировки';
+    dom.summaryDetailSubtitle.textContent = `${monthTitle} · ${monthWorkouts.length} ${pluralize(monthWorkouts.length, 'тренировка', 'тренировки', 'тренировок')}`;
+
+    if (monthWorkouts.length === 0) {
+      dom.summaryDetailBody.innerHTML = '<div class="picker-empty">В этом месяце пока нет сохранённых тренировок.</div>';
+      openModal('modal-summary-detail');
+      return;
+    }
+
+    const byTitle = new Map();
+    for (const w of monthWorkouts) {
+      const displayTitle = (w.title || 'Тренировка').trim() || 'Тренировка';
+      const key = displayTitle.toLowerCase();
+      if (!byTitle.has(key)) {
+        byTitle.set(key, { title: displayTitle, items: [] });
+      }
+      byTitle.get(key).items.push(w);
+    }
+
+    const groups = Array.from(byTitle.values()).sort((a, b) => {
+      if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+      return b.items[0].date.localeCompare(a.items[0].date);
+    });
+
+    dom.summaryDetailBody.innerHTML = groups
+      .map((grp) => {
+        const rowsHtml = grp.items
+          .map((w) => {
+            const exCount = (w.exercises || []).length;
+            const setsCount = (w.exercises || []).reduce((sum, ex) => sum + (ex.sets ? ex.sets.length : 0), 0);
+            return `
+              <button class="summary-workout-row" type="button" data-summary-open-workout="${escapeHtml(w.id)}">
+                <div class="summary-workout-row-info">
+                  <span class="summary-workout-row-date">${escapeHtml(formatWorkoutDate(w.date))}</span>
+                  <span class="summary-workout-row-meta">${exCount} упр. · ${setsCount} ${pluralize(setsCount, 'подход', 'подхода', 'подходов')}</span>
+                </div>
+                <svg class="picker-trigger-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+            `;
+          })
+          .join('');
+
+        return `
+          <div class="group-accordion open">
+            <button class="group-accordion-header" type="button" data-toggle-summary-group>
+              <div class="group-accordion-left">
+                <svg class="group-accordion-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+                <span class="group-accordion-title">${escapeHtml(grp.title)}</span>
+              </div>
+              <span class="group-accordion-count">(${grp.items.length})</span>
+            </button>
+            <div class="group-accordion-body">
+              ${rowsHtml}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    openModal('modal-summary-detail');
+  }
+
+  // Детализация: подходы за месяц (сгруппированы по мышечным группам и упражнениям)
+  function openMonthSetsBreakdown() {
+    const monthWorkouts = getWorkoutsForMonth(state.summaryYear, state.summaryMonth);
+    const monthTitle = `${MONTH_NAMES[state.summaryMonth]} ${state.summaryYear}`;
+
+    const groupMap = new Map();
+    let totalSets = 0;
+
+    for (const w of monthWorkouts) {
+      for (const ex of w.exercises || []) {
+        const setsLen = (ex.sets || []).length;
+        if (setsLen <= 0) continue;
+
+        const info = resolveExerciseInfo(ex);
+        const group = info.muscleGroup;
+        const exKey = ex.exerciseId || `name:${info.name.toLowerCase()}`;
+
+        totalSets += setsLen;
+        if (!groupMap.has(group)) {
+          groupMap.set(group, { group, totalSets: 0, exercises: new Map() });
+        }
+        const gEntry = groupMap.get(group);
+        gEntry.totalSets += setsLen;
+
+        if (!gEntry.exercises.has(exKey)) {
+          gEntry.exercises.set(exKey, { name: info.name, sets: 0 });
+        }
+        gEntry.exercises.get(exKey).sets += setsLen;
+      }
+    }
+
+    dom.summaryDetailTitle.textContent = 'Подходы';
+    dom.summaryDetailSubtitle.textContent = `${monthTitle} · ${totalSets} ${pluralize(totalSets, 'подход', 'подхода', 'подходов')}`;
+
+    if (totalSets === 0) {
+      dom.summaryDetailBody.innerHTML = '<div class="picker-empty">В этом месяце пока нет выполненных подходов.</div>';
+      openModal('modal-summary-detail');
+      return;
+    }
+
+    const groups = Array.from(groupMap.values()).sort((a, b) => {
+      if (b.totalSets !== a.totalSets) return b.totalSets - a.totalSets;
+      return MUSCLE_GROUPS.indexOf(a.group) - MUSCLE_GROUPS.indexOf(b.group);
+    });
+
+    dom.summaryDetailBody.innerHTML = groups
+      .map((g, idx) => {
+        const exRows = Array.from(g.exercises.values())
+          .sort((a, b) => (b.sets !== a.sets ? b.sets - a.sets : a.name.localeCompare(b.name, 'ru')))
+          .map(
+            (ex) => `
+              <div class="summary-set-row">
+                <span class="summary-set-row-name">${escapeHtml(ex.name)}</span>
+                <span class="summary-set-row-badge">${ex.sets} ${pluralize(ex.sets, 'подход', 'подхода', 'подходов')}</span>
+              </div>
+            `
+          )
+          .join('');
+
+        return `
+          <div class="group-accordion ${idx === 0 ? 'open' : ''}">
+            <button class="group-accordion-header" type="button" data-toggle-summary-group>
+              <div class="group-accordion-left">
+                <svg class="group-accordion-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+                <span class="group-accordion-title">${escapeHtml(g.group)}</span>
+              </div>
+              <span class="group-accordion-count">${g.totalSets} ${pluralize(g.totalSets, 'подход', 'подхода', 'подходов')}</span>
+            </button>
+            <div class="group-accordion-body">
+              ${exRows}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    openModal('modal-summary-detail');
   }
 
   // === Рендер 1: Календарь ===
   function renderCalendar() {
     const draft = loadDraft();
-    if (draft && ((draft.exercises && draft.exercises.length > 0) || (draft.title && draft.title.trim()))) {
+    if (draft) {
       const titleText = draft.title && draft.title.trim() ? draft.title.trim() : 'Без названия';
       const exCount = (draft.exercises || []).length;
       dom.draftBannerText.textContent = `${titleText} · ${exCount} упр.`;
@@ -783,7 +1100,48 @@
     const exercisesHtml = (workout.exercises || [])
       .map((ex) => {
         const info = resolveExerciseInfo(ex);
-        const rowsHtml = (ex.sets || [])
+        const sets = ex.sets || [];
+        const isCardio = isCardioGroup(info.muscleGroup);
+        const useCardioTable = isCardio && (sets.some(hasCardioSetFields) || !sets.some(hasStrengthSetFields));
+
+        if (useCardioTable) {
+          const rowsHtml = sets
+            .map(
+              (set, idx) => `
+                <tr>
+                  <td class="set-num-col">${idx + 1}</td>
+                  <td>${set.duration !== '' && set.duration !== undefined ? `${escapeHtml(formatNumber(set.duration))} мин` : '—'}</td>
+                  <td>${set.incline !== '' && set.incline !== undefined ? `${escapeHtml(formatNumber(set.incline))}%` : '—'}</td>
+                  <td>${set.speed !== '' && set.speed !== undefined ? `${escapeHtml(formatNumber(set.speed))} км/ч` : '—'}</td>
+                </tr>
+              `
+            )
+            .join('');
+
+          return `
+            <div class="detail-exercise-card">
+              <h3 class="detail-exercise-name">
+                <span>${escapeHtml(info.name)}</span>
+                ${info.isDeleted ? '<span class="deleted-tag">удалено</span>' : ''}
+              </h3>
+              <table class="sets-table">
+                <thead>
+                  <tr>
+                    <th class="set-num-col">#</th>
+                    <th>Время</th>
+                    <th>Наклон</th>
+                    <th>Скорость</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rowsHtml || '<tr><td colspan="4" style="color:var(--hint)">Нет подходов</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        const rowsHtml = sets
           .map(
             (set, idx) => `
               <tr>
@@ -980,7 +1338,6 @@
       exercises: [],
     };
     state.expandedUids = new Set();
-    saveDraft();
     navigate('editor');
   }
 
@@ -992,7 +1349,6 @@
       exercises: workout.exercises || [],
     });
     state.expandedUids = new Set(state.editor.exercises.length > 0 ? [state.editor.exercises[0].uid] : []);
-    saveDraft();
     navigate('editor');
   }
 
@@ -1058,11 +1414,89 @@
       .map((item) => {
         const isOpen = state.expandedUids.has(item.uid);
         const info = resolveExerciseInfo(item);
+        const isCardio = isCardioGroup(info.muscleGroup);
         const setsCount = item.sets.length;
 
         const setsHtml = item.sets
           .map((set, sIdx) => {
-            const prev = getPreviousSetHint(item.exerciseId, sIdx, state.editor.id);
+            const prev = getPreviousSetHint(item.exerciseId, sIdx, state.editor.id, isCardio);
+
+            if (isCardio) {
+              const prevText = prev ? formatCardioSetText(prev) : '';
+              const prevBtnHtml = prev && prevText
+                ? `
+                  <div class="prev-hint-row prev-hint-cardio">
+                    <button
+                      class="prev-hint-btn"
+                      type="button"
+                      data-apply-prev="${escapeHtml(item.uid)}"
+                      data-set-index="${sIdx}"
+                      data-prev-cardio="1"
+                      data-prev-duration="${escapeHtml(prev.duration)}"
+                      data-prev-incline="${escapeHtml(prev.incline)}"
+                      data-prev-speed="${escapeHtml(prev.speed)}"
+                    >
+                      <span>Пред: ${escapeHtml(prevText)}</span>
+                    </button>
+                  </div>
+                `
+                : '';
+
+              return `
+                <div class="set-item">
+                  <div class="set-row set-row-cardio">
+                    <div class="set-index">${sIdx + 1}</div>
+                    <input
+                      class="input set-input"
+                      type="text"
+                      inputmode="decimal"
+                      placeholder="мин"
+                      value="${escapeHtml(set.duration ?? '')}"
+                      data-set-field="duration"
+                      data-uid="${escapeHtml(item.uid)}"
+                      data-set-index="${sIdx}"
+                      aria-label="Время подхода ${sIdx + 1} (мин)"
+                    />
+                    <input
+                      class="input set-input"
+                      type="text"
+                      inputmode="decimal"
+                      placeholder="%"
+                      value="${escapeHtml(set.incline ?? '')}"
+                      data-set-field="incline"
+                      data-uid="${escapeHtml(item.uid)}"
+                      data-set-index="${sIdx}"
+                      aria-label="Наклон подхода ${sIdx + 1} (%)"
+                    />
+                    <input
+                      class="input set-input"
+                      type="text"
+                      inputmode="decimal"
+                      placeholder="км/ч"
+                      value="${escapeHtml(set.speed ?? '')}"
+                      data-set-field="speed"
+                      data-uid="${escapeHtml(item.uid)}"
+                      data-set-index="${sIdx}"
+                      aria-label="Скорость подхода ${sIdx + 1} (км/ч)"
+                    />
+                    <button
+                      class="icon-btn icon-btn-subtle"
+                      type="button"
+                      data-remove-set="${escapeHtml(item.uid)}"
+                      data-set-index="${sIdx}"
+                      aria-label="Удалить подход"
+                    >
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                      </svg>
+                    </button>
+                  </div>
+                  ${prevBtnHtml}
+                </div>
+              `;
+            }
+
             const prevBtnHtml = prev
               ? `
                 <div class="prev-hint-row">
@@ -1089,7 +1523,7 @@
                     type="text"
                     inputmode="decimal"
                     placeholder="кг"
-                    value="${escapeHtml(set.weight)}"
+                    value="${escapeHtml(set.weight ?? '')}"
                     data-set-field="weight"
                     data-uid="${escapeHtml(item.uid)}"
                     data-set-index="${sIdx}"
@@ -1100,7 +1534,7 @@
                     type="text"
                     inputmode="numeric"
                     placeholder="повт."
-                    value="${escapeHtml(set.reps)}"
+                    value="${escapeHtml(set.reps ?? '')}"
                     data-set-field="reps"
                     data-uid="${escapeHtml(item.uid)}"
                     data-set-index="${sIdx}"
@@ -1125,6 +1559,25 @@
           })
           .join('');
 
+        const setsHeaderHtml = isCardio
+          ? `
+              <div class="sets-header-row sets-header-cardio">
+                <span>#</span>
+                <span>Время (мин)</span>
+                <span>Наклон (%)</span>
+                <span>Скор. (км/ч)</span>
+                <span></span>
+              </div>
+            `
+          : `
+              <div class="sets-header-row">
+                <span>#</span>
+                <span>Вес (кг)</span>
+                <span>Повт.</span>
+                <span></span>
+              </div>
+            `;
+
         return `
           <div class="accordion ${isOpen ? 'open' : ''}" data-accordion-uid="${escapeHtml(item.uid)}">
             <div class="accordion-header">
@@ -1148,12 +1601,7 @@
               </div>
             </div>
             <div class="accordion-body">
-              <div class="sets-header-row">
-                <span>#</span>
-                <span>Вес (кг)</span>
-                <span>Повт.</span>
-                <span></span>
-              </div>
+              ${setsHeaderHtml}
               ${setsHtml}
               <button class="btn btn-secondary btn-block add-set-btn" type="button" data-add-set="${escapeHtml(item.uid)}">
                 + Добавить подход
@@ -1168,11 +1616,14 @@
   function addExerciseToEditor(exercise) {
     if (!state.editor || !exercise) return;
     const uid = generateId('we');
+    const group = normalizeMuscleGroup(exercise.muscleGroup);
+    const isCardio = isCardioGroup(group);
     state.editor.exercises.push({
       uid,
       exerciseId: exercise.id,
       exerciseName: exercise.name,
-      sets: [{ weight: '', reps: '' }],
+      muscleGroup: group,
+      sets: [createEmptySet(isCardio)],
     });
     state.expandedUids.add(uid);
     saveDraft();
@@ -1182,6 +1633,7 @@
 
   function saveCurrentWorkout() {
     if (!state.editor) return;
+    syncEditorInputsToState();
 
     if (state.editor.exercises.length === 0) {
       haptic('error');
@@ -1191,9 +1643,38 @@
 
     const cleanedExercises = state.editor.exercises.map((item) => {
       const info = resolveExerciseInfo(item);
+      const isCardio = isCardioGroup(info.muscleGroup);
+
+      if (isCardio) {
+        const validSets = item.sets
+          .map((s) => {
+            const cleaned = {
+              duration: normalizeDecimalInput(s.duration),
+              incline: normalizeDecimalInput(s.incline),
+              speed: normalizeDecimalInput(s.speed),
+            };
+            if (!hasCardioSetFields(cleaned) && hasStrengthSetFields(s)) {
+              return {
+                ...cleaned,
+                weight: normalizeDecimalInput(s.weight),
+                reps: normalizeRepsInput(s.reps),
+              };
+            }
+            return cleaned;
+          })
+          .filter((s) => hasCardioSetFields(s) || hasStrengthSetFields(s));
+
+        return {
+          exerciseId: item.exerciseId,
+          exerciseName: info.name,
+          muscleGroup: info.muscleGroup,
+          sets: validSets.length > 0 ? validSets : [createEmptySet(true)],
+        };
+      }
+
       const validSets = item.sets
         .map((s) => ({
-          weight: normalizeWeightInput(s.weight),
+          weight: normalizeDecimalInput(s.weight),
           reps: normalizeRepsInput(s.reps),
         }))
         .filter((s) => s.weight !== '' || s.reps !== '');
@@ -1201,7 +1682,8 @@
       return {
         exerciseId: item.exerciseId,
         exerciseName: info.name,
-        sets: validSets.length > 0 ? validSets : [{ weight: '', reps: '' }],
+        muscleGroup: info.muscleGroup,
+        sets: validSets.length > 0 ? validSets : [createEmptySet(false)],
       };
     });
 
@@ -1229,10 +1711,10 @@
       };
       state.workouts.push(newWorkout);
       state.selectedWorkoutId = newWorkout.id;
+      clearDraft();
     }
 
     saveWorkouts();
-    clearDraft();
     state.editor = null;
     haptic('success');
     showToast('Тренировка сохранена');
@@ -1468,6 +1950,7 @@
   // Модалка истории упражнения
   function openExerciseHistory(exerciseId) {
     const ex = getExerciseById(exerciseId);
+    const isCardio = ex ? isCardioGroup(ex.muscleGroup) : false;
     const excludeId = state.screen === 'editor' && state.editor ? state.editor.id : null;
     const history = getExerciseHistory(exerciseId, excludeId);
 
@@ -1480,6 +1963,18 @@
         .map((entry) => {
           const chips = entry.sets
             .map((s, idx) => {
+              if (isCardio || hasCardioSetFields(s)) {
+                if (hasCardioSetFields(s)) {
+                  return `<span class="history-set-chip">${idx + 1}: ${escapeHtml(formatCardioSetText(s))}</span>`;
+                }
+                if (hasStrengthSetFields(s)) {
+                  const w = s.weight !== '' && s.weight !== undefined ? formatNumber(s.weight) : '0';
+                  const r = s.reps !== '' && s.reps !== undefined ? formatNumber(s.reps) : '0';
+                  return `<span class="history-set-chip">${idx + 1}: ${escapeHtml(w)} кг × ${escapeHtml(r)}</span>`;
+                }
+                return `<span class="history-set-chip">${idx + 1}: —</span>`;
+              }
+
               const w = s.weight !== '' && s.weight !== undefined ? formatNumber(s.weight) : '0';
               const r = s.reps !== '' && s.reps !== undefined ? formatNumber(s.reps) : '0';
               return `<span class="history-set-chip">${idx + 1}: ${escapeHtml(w)} кг × ${escapeHtml(r)}</span>`;
@@ -1554,9 +2049,23 @@
     let cur = el;
     while (cur && cur !== document.body && cur !== document.documentElement) {
       if (cur.nodeType === 1) {
+        if (
+          cur.classList.contains('app') ||
+          cur.classList.contains('main-content') ||
+          cur.classList.contains('screen') ||
+          cur.classList.contains('modal-body') ||
+          cur.classList.contains('modal-sheet') ||
+          cur.classList.contains('card') ||
+          cur.classList.contains('month-summary-card') ||
+          cur.classList.contains('workouts-list') ||
+          cur.classList.contains('group-list')
+        ) {
+          cur = cur.parentElement;
+          continue;
+        }
         const style = window.getComputedStyle(cur);
         const overflowX = style.overflowX;
-        if ((overflowX === 'auto' || overflowX === 'scroll') && cur.scrollWidth > cur.clientWidth + 2) {
+        if ((overflowX === 'auto' || overflowX === 'scroll') && cur.scrollWidth > cur.clientWidth + 8) {
           return true;
         }
       }
@@ -1566,6 +2075,14 @@
   }
 
   function bindSwipeNavigation() {
+    // Гасим случайный клик сразу после завершения горизонтального свайпа
+    document.addEventListener('click', (e) => {
+      if (Date.now() - lastSwipeTimestamp < 320) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
     document.addEventListener('touchstart', (e) => {
       if (e.touches.length !== 1) {
         swipeState = null;
@@ -1578,13 +2095,14 @@
         return;
       }
 
+      // Игнорируем свайп, начавшийся внутри полей ввода или горизонтально прокручиваемых элементов
       if (target.closest('input, textarea, [contenteditable="true"]') || isInsideHorizontalScrollable(target)) {
         swipeState = null;
         return;
       }
 
       const topModal = getTopModal();
-      // Внутри модалок свайп разрешаем только для закрытия истории упражнения от левого края
+      // Внутри открытых модалок свайп разрешаем только для возврата из истории упражнения
       if (topModal && topModal !== 'modal-history') {
         swipeState = null;
         return;
@@ -1594,9 +2112,18 @@
       swipeState = {
         startX: touch.clientX,
         startY: touch.clientY,
+        lastX: touch.clientX,
+        lastY: touch.clientY,
         startScreen: state.screen,
         startTopModal: topModal,
       };
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!swipeState || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      swipeState.lastX = touch.clientX;
+      swipeState.lastY = touch.clientY;
     }, { passive: true });
 
     document.addEventListener('touchcancel', () => {
@@ -1604,10 +2131,7 @@
     }, { passive: true });
 
     document.addEventListener('touchend', (e) => {
-      if (!swipeState || e.changedTouches.length !== 1) {
-        swipeState = null;
-        return;
-      }
+      if (!swipeState) return;
 
       const ctx = swipeState;
       swipeState = null;
@@ -1616,9 +2140,11 @@
         return;
       }
 
-      const touch = e.changedTouches[0];
-      const dx = touch.clientX - ctx.startX;
-      const dy = touch.clientY - ctx.startY;
+      const touch = e.changedTouches && e.changedTouches.length > 0 ? e.changedTouches[0] : null;
+      const endX = touch ? touch.clientX : ctx.lastX;
+      const endY = touch ? touch.clientY : ctx.lastY;
+      const dx = endX - ctx.startX;
+      const dy = endY - ctx.startY;
       const absDx = Math.abs(dx);
       const absDy = Math.abs(dy);
 
@@ -1626,29 +2152,33 @@
         return;
       }
 
-      // Жест «Назад» для истории упражнения (свайп вправо от левого края)
+      // Жест «Назад» для истории упражнения (горизонтальный свайп вправо)
       if (ctx.startTopModal === 'modal-history') {
-        if (dx > SWIPE_MIN_DISTANCE && ctx.startX <= EDGE_SWIPE_ZONE) {
+        if (dx > SWIPE_MIN_DISTANCE) {
+          lastSwipeTimestamp = Date.now();
           haptic('light');
           closeModal('modal-history');
         }
         return;
       }
 
-      // Жест «Назад» на внутренних экранах (просмотр и редактор тренировки)
+      // Жест «Назад» на внутренних экранах (просмотр и создание/редактирование тренировки)
       if (ctx.startScreen === 'detail' || ctx.startScreen === 'editor') {
-        if (dx > SWIPE_MIN_DISTANCE && ctx.startX <= EDGE_SWIPE_ZONE) {
+        if (dx > SWIPE_MIN_DISTANCE) {
+          lastSwipeTimestamp = Date.now();
           haptic('light');
           handleBackAction();
         }
         return;
       }
 
-      // Свайп между вкладками «Календарь» и «Упражнения»
+      // Свайп между вкладками «Календарь» и «Упражнения» (работает в том числе по итогам месяца и карточкам)
       if (ctx.startScreen === 'calendar' && dx < -SWIPE_MIN_DISTANCE) {
+        lastSwipeTimestamp = Date.now();
         haptic('selection');
         navigate('exercises');
       } else if (ctx.startScreen === 'exercises' && dx > SWIPE_MIN_DISTANCE) {
+        lastSwipeTimestamp = Date.now();
         haptic('selection');
         navigate('calendar');
       }
@@ -1661,6 +2191,21 @@
     dom.topbarBack.addEventListener('click', () => {
       haptic('light');
       handleBackAction();
+    });
+
+    // Автосохранение черновика при сворачивании / закрытии Mini App
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && state.screen === 'editor' && state.editor && !state.editor.id) {
+        syncEditorInputsToState();
+        saveDraft();
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      if (state.screen === 'editor' && state.editor && !state.editor.id) {
+        syncEditorInputsToState();
+        saveDraft();
+      }
     });
 
     // Нижняя навигация
@@ -1676,7 +2221,7 @@
       });
     });
 
-    // Итоги месяца: переключение месяцев
+    // Итоги месяца: переключение месяцев и открытие детализации
     dom.summaryPrevMonth.addEventListener('click', () => {
       state.summaryMonth -= 1;
       if (state.summaryMonth < 0) {
@@ -1695,6 +2240,36 @@
       }
       haptic('selection');
       renderMonthSummary();
+    });
+
+    dom.summaryWorkoutsBtn.addEventListener('click', () => {
+      haptic('light');
+      openMonthWorkoutsBreakdown();
+    });
+
+    dom.summarySetsBtn.addEventListener('click', () => {
+      haptic('light');
+      openMonthSetsBreakdown();
+    });
+
+    // Модалка детализации итогов: аккордеоны и переход к тренировке
+    dom.summaryDetailBody.addEventListener('click', (e) => {
+      const toggleBtn = e.target.closest('[data-toggle-summary-group]');
+      if (toggleBtn) {
+        const acc = toggleBtn.closest('.group-accordion');
+        if (acc) acc.classList.toggle('open');
+        haptic('selection');
+        return;
+      }
+
+      const workoutRow = e.target.closest('[data-summary-open-workout]');
+      if (workoutRow) {
+        const workoutId = workoutRow.dataset.summaryOpenWorkout;
+        haptic('light');
+        closeModal('modal-summary-detail');
+        state.selectedWorkoutId = workoutId;
+        navigate('detail');
+      }
     });
 
     // Календарь: пустое состояние и черновик
@@ -1985,12 +2560,22 @@
         const exItem = state.editor.exercises.find((ex) => ex.uid === uid);
         if (!exItem || !exItem.sets[sIdx]) return;
 
-        exItem.sets[sIdx].weight = prevBtn.dataset.prevWeight;
-        exItem.sets[sIdx].reps = prevBtn.dataset.prevReps;
-        saveDraft();
-        renderEditor();
-        haptic('light');
-        showToast(`Подставлено: ${prevBtn.dataset.prevWeight || '0'} × ${prevBtn.dataset.prevReps || '0'}`);
+        if (prevBtn.dataset.prevCardio === '1') {
+          exItem.sets[sIdx].duration = prevBtn.dataset.prevDuration ?? '';
+          exItem.sets[sIdx].incline = prevBtn.dataset.prevIncline ?? '';
+          exItem.sets[sIdx].speed = prevBtn.dataset.prevSpeed ?? '';
+          saveDraft();
+          renderEditor();
+          haptic('light');
+          showToast(`Подставлено: ${formatCardioSetText(exItem.sets[sIdx])}`);
+        } else {
+          exItem.sets[sIdx].weight = prevBtn.dataset.prevWeight ?? '';
+          exItem.sets[sIdx].reps = prevBtn.dataset.prevReps ?? '';
+          saveDraft();
+          renderEditor();
+          haptic('light');
+          showToast(`Подставлено: ${prevBtn.dataset.prevWeight || '0'} × ${prevBtn.dataset.prevReps || '0'}`);
+        }
         return;
       }
 
@@ -2000,11 +2585,20 @@
         const exItem = state.editor.exercises.find((ex) => ex.uid === uid);
         if (!exItem) return;
 
+        const isCardio = isCardioGroup(resolveExerciseInfo(exItem).muscleGroup);
         const lastSet = exItem.sets[exItem.sets.length - 1];
-        exItem.sets.push({
-          weight: lastSet ? lastSet.weight : '',
-          reps: lastSet ? lastSet.reps : '',
-        });
+        if (isCardio) {
+          exItem.sets.push({
+            duration: lastSet ? (lastSet.duration ?? '') : '',
+            incline: lastSet ? (lastSet.incline ?? '') : '',
+            speed: lastSet ? (lastSet.speed ?? '') : '',
+          });
+        } else {
+          exItem.sets.push({
+            weight: lastSet ? (lastSet.weight ?? '') : '',
+            reps: lastSet ? (lastSet.reps ?? '') : '',
+          });
+        }
         saveDraft();
         renderEditor();
         haptic('light');
@@ -2018,9 +2612,10 @@
         const exItem = state.editor.exercises.find((ex) => ex.uid === uid);
         if (!exItem) return;
 
+        const isCardio = isCardioGroup(resolveExerciseInfo(exItem).muscleGroup);
         exItem.sets.splice(sIdx, 1);
         if (exItem.sets.length === 0) {
-          exItem.sets.push({ weight: '', reps: '' });
+          exItem.sets.push(createEmptySet(isCardio));
         }
         saveDraft();
         renderEditor();
@@ -2028,7 +2623,7 @@
       }
     });
 
-    // Редактор: ввод веса и повторений (без перерисовки DOM, чтобы не терять фокус)
+    // Редактор: ввод значений подходов (без перерисовки DOM, чтобы не терять фокус)
     dom.editorExercises.addEventListener('input', (e) => {
       const input = e.target.closest('[data-set-field]');
       if (!input || !state.editor) return;
@@ -2039,12 +2634,12 @@
       const exItem = state.editor.exercises.find((ex) => ex.uid === uid);
       if (!exItem || !exItem.sets[sIdx]) return;
 
-      if (field === 'weight') {
-        const cleaned = normalizeWeightInput(input.value);
+      if (field === 'weight' || field === 'duration' || field === 'incline' || field === 'speed') {
+        const cleaned = normalizeDecimalInput(input.value);
         if (input.value !== cleaned && !input.value.endsWith(',')) {
           input.value = cleaned;
         }
-        exItem.sets[sIdx].weight = cleaned;
+        exItem.sets[sIdx][field] = cleaned;
       } else if (field === 'reps') {
         const cleaned = normalizeRepsInput(input.value);
         if (input.value !== cleaned) input.value = cleaned;
@@ -2106,6 +2701,7 @@
     });
 
     [
+      dom.modalSummaryDetail,
       dom.modalCopyWorkout,
       dom.modalPicker,
       dom.modalHistory,
