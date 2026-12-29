@@ -2,7 +2,7 @@
   'use strict';
 
   // === Версия приложения ===
-  const APP_VERSION = 'v1.6';
+  const APP_VERSION = 'v1.7';
 
   // === Базовые мышечные группы ===
   const MUSCLE_GROUPS = [
@@ -155,6 +155,7 @@
     app: document.getElementById('app'),
     topbarBack: document.getElementById('topbar-back'),
     topbarTitle: document.getElementById('topbar-title'),
+    topbarVersion: document.getElementById('topbar-version'),
     topbarRight: document.getElementById('topbar-right'),
     bottomNav: document.getElementById('bottom-nav'),
     navItems: document.querySelectorAll('.nav-item'),
@@ -317,6 +318,7 @@
     slotGridAlt: document.getElementById('slot-grid-alt'),
     slotGridGryaz: document.getElementById('slot-grid-gryaz'),
     shareEntryStatsBtn: document.getElementById('share-entry-stats-btn'),
+    resetEntryStatsBtn: document.getElementById('reset-entry-stats-btn'),
 
     toast: document.getElementById('toast'),
   };
@@ -1162,6 +1164,9 @@
     dom.bottomNav.classList.toggle('hidden', isSubScreen);
     dom.app.classList.toggle('no-bottom-nav', isSubScreen);
     dom.topbarBack.classList.toggle('hidden', !isSubScreen);
+    if (dom.topbarVersion) {
+      dom.topbarVersion.classList.toggle('hidden', targetScreen !== 'calendar');
+    }
     dom.topbarRight.innerHTML = '';
 
     dom.navItems.forEach((btn) => {
@@ -3544,6 +3549,23 @@
     dom.shareEntryStatsBtn.addEventListener('click', () => {
       haptic('light');
       shareEntryStats();
+    });
+
+    dom.resetEntryStatsBtn.addEventListener('click', async () => {
+      haptic('warning');
+      const confirmed = await openConfirmDialog({
+        title: 'Сбросить статистику?',
+        message: 'Счётчики выборов «Альтушка» и «Грязнулька» будут обнулены.',
+        confirmText: 'Сбросить',
+        danger: true,
+      });
+      if (!confirmed) return;
+
+      state.entryStats = { alt: 0, gryaz: 0 };
+      saveEntryStats();
+      renderSettings();
+      haptic('success');
+      showToast('Статистика сброшена');
     });
 
     dom.editorTitle.addEventListener('input', (e) => {
