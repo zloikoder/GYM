@@ -2,7 +2,7 @@
   'use strict';
 
   // === Версия приложения ===
-  const APP_VERSION = 'v1.7';
+  const APP_VERSION = 'v1.8';
 
   // === Базовые мышечные группы ===
   const MUSCLE_GROUPS = [
@@ -649,7 +649,12 @@
   }
 
   function syncTelegramButtons() {
-    if (!tg) return;
+    if (!tg) {
+      if (dom.editorSaveWrap) {
+        dom.editorSaveWrap.classList.toggle('hidden', state.screen !== 'editor');
+      }
+      return;
+    }
 
     if (state.entryScreenVisible) {
       try {
@@ -3984,6 +3989,64 @@
     bindSwipeNavigation();
   }
 
+  // === Регистрация Service Worker (PWA оффлайн-режим) ===
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (
+      window.location.protocol !== 'https:' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1'
+    ) {
+      return;
+    }
+
+    window.addEventListener('load', () => {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let isRefreshing = false;
+
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || isRefreshing) return;
+        if (state.screen === 'editor' || state.entryScreenVisible) return;
+        isRefreshing = true;
+        window.location.reload();
+      });
+
+      navigator.serviceWorker
+        .register('./sw.js', { scope: './' })
+        .then((registration) => {
+          const activateWaiting = (worker) => {
+            if (!worker) return;
+            try {
+              worker.postMessage({ type: 'SKIP_WAITING' });
+            } catch (_) {}
+          };
+
+          if (registration.waiting) {
+            activateWaiting(registration.waiting);
+          }
+
+          registration.addEventListener('updatefound', () => {
+            const newWorker = registration.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                activateWaiting(newWorker);
+              }
+            });
+          });
+
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              registration.update().catch(() => {});
+            }
+          });
+        })
+        .catch(() => {
+          // Игнорируем в средах без поддержки Service Worker
+        });
+    });
+  }
+
   // === Запуск ===
   function init() {
     initTelegram();
@@ -3995,6 +4058,7 @@
     if (state.settings.showEntryScreen) {
       showEntryScreen();
     }
+    registerServiceWorker();
   }
 
   init();
