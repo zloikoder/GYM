@@ -2,7 +2,20 @@
   'use strict';
 
   // === Версия приложения ===
-  const APP_VERSION = 'v1.0';
+  const APP_VERSION = 'v1.1';
+
+  // === Базовые мышечные группы ===
+  const MUSCLE_GROUPS = [
+    'Грудь',
+    'Спина',
+    'Ноги',
+    'Плечи',
+    'Руки',
+    'Пресс',
+    'Кардио',
+    'Другое',
+  ];
+  const DEFAULT_MUSCLE_GROUP = 'Другое';
 
   // === Фиксированные цвета для системной обвязки Telegram ===
   const THEME_COLORS = {
@@ -34,8 +47,11 @@
     pickerSearch: '',
     editor: null, // { id, date, title, exercises: [{ uid, exerciseId, exerciseName, sets: [{ weight, reps }] }] }
     expandedUids: new Set(),
-    activeModal: null, // 'modal-picker' | 'modal-history' | 'modal-dialog' | null
+    expandedGroups: new Set(),
+    expandedPickerGroups: new Set(),
+    activeModal: null, // 'modal-copy-workout' | 'modal-picker' | 'modal-history' | 'modal-dialog' | null
     dialogResolve: null,
+    dialogMode: 'confirm', // 'confirm' | 'prompt' | 'exercise'
   };
 
   // === Кэш DOM-элементов ===
@@ -77,14 +93,21 @@
     // Редактор
     editorDate: document.getElementById('editor-date'),
     editorTitle: document.getElementById('editor-title'),
+    copyWorkoutBtn: document.getElementById('copy-workout-btn'),
     editorExercises: document.getElementById('editor-exercises'),
     addWorkoutExerciseBtn: document.getElementById('add-workout-exercise-btn'),
     editorSaveWrap: document.getElementById('editor-save-wrap'),
     editorSaveBtn: document.getElementById('editor-save-btn'),
 
+    // Модалка копирования прошлой тренировки
+    modalCopyWorkout: document.getElementById('modal-copy-workout'),
+    copyWorkoutList: document.getElementById('copy-workout-list'),
+
     // Модалка выбора упражнения
     modalPicker: document.getElementById('modal-picker'),
     pickerSearch: document.getElementById('picker-search'),
+    pickerCreateWrap: document.getElementById('picker-create-wrap'),
+    pickerCreateGroup: document.getElementById('picker-create-group'),
     pickerCreateBtn: document.getElementById('picker-create-btn'),
     pickerList: document.getElementById('picker-list'),
 
@@ -98,7 +121,10 @@
     dialogTitle: document.getElementById('dialog-title'),
     dialogMessage: document.getElementById('dialog-message'),
     dialogInputWrap: document.getElementById('dialog-input-wrap'),
+    dialogInputLabel: document.getElementById('dialog-input-label'),
     dialogInput: document.getElementById('dialog-input'),
+    dialogSelectWrap: document.getElementById('dialog-select-wrap'),
+    dialogSelect: document.getElementById('dialog-select'),
     dialogCancel: document.getElementById('dialog-cancel'),
     dialogConfirm: document.getElementById('dialog-confirm'),
 
@@ -158,11 +184,25 @@
     return String(val ?? '').replace(/[^0-9]/g, '');
   }
 
+  function normalizeMuscleGroup(group) {
+    if (typeof group === 'string' && MUSCLE_GROUPS.includes(group)) {
+      return group;
+    }
+    return DEFAULT_MUSCLE_GROUP;
+  }
+
   function formatNumber(val) {
     if (val === '' || val === null || val === undefined) return '—';
     const num = Number(val);
     if (Number.isNaN(num)) return String(val);
     return String(num);
+  }
+
+  function populateMuscleGroupSelect(selectEl, selectedGroup = DEFAULT_MUSCLE_GROUP) {
+    selectEl.innerHTML = MUSCLE_GROUPS
+      .map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`)
+      .join('');
+    selectEl.value = normalizeMuscleGroup(selectedGroup);
   }
 
   let toastTimer = null;
@@ -197,7 +237,6 @@
     }
   }
 
-  // Задаём фиксированные цвета системной шапки/фона Telegram под нашу тёмную палитру
   function applyFixedTelegramChrome() {
     if (!tg) return;
     try {
@@ -227,7 +266,6 @@
   function syncTelegramButtons() {
     if (!tg) return;
 
-    // BackButton синхронизируем параллельно с видимой кнопкой «← Назад» в интерфейсе
     const shouldShowBack = Boolean(state.activeModal) || state.screen === 'detail' || state.screen === 'editor';
     try {
       if (shouldShowBack) {
@@ -237,7 +275,6 @@
       }
     } catch (_) {}
 
-    // MainButton используем в редакторе внутри Telegram, в браузере оставляем обычную кнопку
     if (isTelegramEnv && state.screen === 'editor' && !state.activeModal) {
       dom.editorSaveWrap.classList.add('hidden');
       try {
@@ -264,6 +301,22 @@
       if (!Array.isArray(state.exercises)) state.exercises = [];
     } catch (_) {
       state.exercises = [];
+    }
+
+    // Обратная совместимость: упражнения без muscleGroup автоматически получают «Другое»
+    let exercisesMigrated = false;
+    state.exercises = state.exercises.map((ex) => {
+      if (!ex || typeof ex !== 'object') return ex;
+      const normalized = normalizeMuscleGroup(ex.muscleGroup);
+      if (ex.muscleGroup !== normalized) {
+        exercisesMigrated = true;
+        return { ...ex, muscleGroup: normalized };
+      }
+      return ex;
+    }).filter((ex) => ex && typeof ex === 'object' && ex.id && ex.name);
+
+    if (exercisesMigrated) {
+      saveExercises();
     }
 
     try {
@@ -323,10 +376,15 @@
   function resolveExerciseInfo(workoutExercise) {
     const found = getExerciseById(workoutExercise.exerciseId);
     if (found) {
-      return { name: found.name, isDeleted: false };
+      return {
+        name: found.name,
+        muscleGroup: normalizeMuscleGroup(found.muscleGroup),
+        isDeleted: false,
+      };
     }
     return {
       name: workoutExercise.exerciseName || 'Удалённое упражнение',
+      muscleGroup: DEFAULT_MUSCLE_GROUP,
       isDeleted: true,
     };
   }
@@ -336,6 +394,21 @@
       if (a.date !== b.date) return b.date.localeCompare(a.date);
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
+  }
+
+  function getExercisesGrouped(exercisesList) {
+    const map = new Map();
+    for (const group of MUSCLE_GROUPS) {
+      map.set(group, []);
+    }
+    for (const ex of exercisesList) {
+      const group = normalizeMuscleGroup(ex.muscleGroup);
+      map.get(group).push(ex);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    }
+    return map;
   }
 
   function getExerciseHistory(exerciseId, excludeWorkoutId = null) {
@@ -370,7 +443,7 @@
     return { weight: prevSet.weight ?? '', reps: prevSet.reps ?? '' };
   }
 
-  function createExerciseInDirectory(name) {
+  function createExerciseInDirectory(name, muscleGroup = DEFAULT_MUSCLE_GROUP) {
     const trimmed = name.trim();
     if (!trimmed) return null;
 
@@ -380,6 +453,7 @@
     const newEx = {
       id: generateId('ex'),
       name: trimmed,
+      muscleGroup: normalizeMuscleGroup(muscleGroup),
       createdAt: Date.now(),
     };
     state.exercises.push(newEx);
@@ -388,34 +462,42 @@
     return newEx;
   }
 
-  function renameExerciseInDirectory(id, newName) {
+  function updateExerciseInDirectory(id, newName, newMuscleGroup) {
     const trimmed = newName.trim();
     if (!trimmed) return false;
 
     const ex = getExerciseById(id);
     if (!ex) return false;
 
+    const normalizedGroup = normalizeMuscleGroup(newMuscleGroup);
+    const nameChanged = ex.name !== trimmed;
+    const groupChanged = normalizeMuscleGroup(ex.muscleGroup) !== normalizedGroup;
+
+    if (!nameChanged && !groupChanged) return false;
+
     ex.name = trimmed;
+    ex.muscleGroup = normalizedGroup;
     state.exercises.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
     saveExercises();
 
-    // Обновляем fallback-имя в прошлых тренировках и в текущем черновике
-    let workoutsChanged = false;
-    for (const w of state.workouts) {
-      for (const item of w.exercises || []) {
-        if (item.exerciseId === id) {
-          item.exerciseName = trimmed;
-          workoutsChanged = true;
+    if (nameChanged) {
+      let workoutsChanged = false;
+      for (const w of state.workouts) {
+        for (const item of w.exercises || []) {
+          if (item.exerciseId === id) {
+            item.exerciseName = trimmed;
+            workoutsChanged = true;
+          }
         }
       }
-    }
-    if (workoutsChanged) saveWorkouts();
+      if (workoutsChanged) saveWorkouts();
 
-    if (state.editor) {
-      for (const item of state.editor.exercises) {
-        if (item.exerciseId === id) item.exerciseName = trimmed;
+      if (state.editor) {
+        for (const item of state.editor.exercises) {
+          if (item.exerciseId === id) item.exerciseName = trimmed;
+        }
+        saveDraft();
       }
-      saveDraft();
     }
     return true;
   }
@@ -424,7 +506,6 @@
     const ex = getExerciseById(id);
     if (!ex) return;
 
-    // Фиксируем fallback-название во всех тренировках перед удалением из справочника
     let workoutsChanged = false;
     for (const w of state.workouts) {
       for (const item of w.exercises || []) {
@@ -438,6 +519,18 @@
 
     state.exercises = state.exercises.filter((e) => e.id !== id);
     saveExercises();
+  }
+
+  function cloneExercisesForEditor(rawExercises) {
+    return (rawExercises || []).map((ex) => ({
+      uid: generateId('we'),
+      exerciseId: ex.exerciseId,
+      exerciseName: resolveExerciseInfo(ex).name,
+      sets: (ex.sets && ex.sets.length > 0 ? ex.sets : [{ weight: '', reps: '' }]).map((s) => ({
+        weight: s.weight ?? '',
+        reps: s.reps ?? '',
+      })),
+    }));
   }
 
   // === Навигация ===
@@ -501,6 +594,26 @@
     }
   }
 
+  // === Вспомогательный рендер карточки тренировки ===
+  function renderWorkoutCardHtml(workout, dataAttrName) {
+    const exCount = (workout.exercises || []).length;
+    const setsCount = (workout.exercises || []).reduce((sum, ex) => sum + (ex.sets ? ex.sets.length : 0), 0);
+    const previewNames = (workout.exercises || [])
+      .map((ex) => resolveExerciseInfo(ex).name)
+      .join(', ');
+
+    return `
+      <button class="workout-card" type="button" ${dataAttrName}="${escapeHtml(workout.id)}">
+        <div class="workout-card-top">
+          <span class="workout-date-chip">${escapeHtml(formatWorkoutDate(workout.date))}</span>
+          <span class="workout-stats">${exCount} упр. · ${setsCount} ${pluralize(setsCount, 'подход', 'подхода', 'подходов')}</span>
+        </div>
+        <h3 class="workout-title">${escapeHtml(workout.title || 'Тренировка')}</h3>
+        ${previewNames ? `<p class="workout-preview">${escapeHtml(previewNames)}</p>` : ''}
+      </button>
+    `;
+  }
+
   // === Рендер 1: Календарь ===
   function renderCalendar() {
     const draft = loadDraft();
@@ -522,24 +635,7 @@
 
     dom.calendarEmpty.classList.add('hidden');
     dom.workoutsList.innerHTML = sorted
-      .map((w) => {
-        const exCount = (w.exercises || []).length;
-        const setsCount = (w.exercises || []).reduce((sum, ex) => sum + (ex.sets ? ex.sets.length : 0), 0);
-        const previewNames = (w.exercises || [])
-          .map((ex) => resolveExerciseInfo(ex).name)
-          .join(', ');
-
-        return `
-          <button class="workout-card" type="button" data-open-workout="${escapeHtml(w.id)}">
-            <div class="workout-card-top">
-              <span class="workout-date-chip">${escapeHtml(formatWorkoutDate(w.date))}</span>
-              <span class="workout-stats">${exCount} упр. · ${setsCount} ${pluralize(setsCount, 'подход', 'подхода', 'подходов')}</span>
-            </div>
-            <h3 class="workout-title">${escapeHtml(w.title || 'Тренировка')}</h3>
-            ${previewNames ? `<p class="workout-preview">${escapeHtml(previewNames)}</p>` : ''}
-          </button>
-        `;
-      })
+      .map((w) => renderWorkoutCardHtml(w, 'data-open-workout'))
       .join('');
   }
 
@@ -606,10 +702,24 @@
       <div class="detail-exercises">${exercisesHtml}</div>
 
       <div class="detail-actions">
-        <button id="detail-edit-btn" class="btn btn-primary" type="button">Редактировать</button>
-        <button id="detail-delete-btn" class="btn btn-danger" type="button">Удалить</button>
+        <button id="detail-repeat-btn" class="btn btn-primary btn-block" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span>Повторить</span>
+        </button>
+        <div class="detail-actions-row">
+          <button id="detail-edit-btn" class="btn btn-secondary" type="button">Редактировать</button>
+          <button id="detail-delete-btn" class="btn btn-danger" type="button">Удалить</button>
+        </div>
       </div>
     `;
+
+    document.getElementById('detail-repeat-btn').addEventListener('click', () => {
+      haptic('light');
+      openEditorWithCopiedWorkout(workout);
+    });
 
     document.getElementById('detail-edit-btn').addEventListener('click', () => {
       haptic('light');
@@ -634,54 +744,89 @@
     });
   }
 
-  // === Рендер 2: Справочник упражнений ===
+  // === Рендер 2: Справочник упражнений (аккордеон по мышечным группам) ===
   function renderExercises() {
     const query = state.exerciseSearch.trim().toLowerCase();
-    const filtered = state.exercises.filter((ex) => ex.name.toLowerCase().includes(query));
+    const isSearching = query.length > 0;
+    const sourceList = isSearching
+      ? state.exercises.filter((ex) => ex.name.toLowerCase().includes(query))
+      : state.exercises;
 
-    if (filtered.length === 0) {
+    if (isSearching && sourceList.length === 0) {
       dom.exercisesList.innerHTML = '';
       dom.exercisesEmpty.classList.remove('hidden');
-      dom.exercisesEmptyDesc.textContent = query
-        ? 'По вашему запросу ничего не найдено.'
-        : 'Добавьте свои упражнения — их можно будет быстро выбирать в тренировках.';
+      dom.exercisesEmptyDesc.textContent = 'По вашему запросу ничего не найдено.';
       return;
     }
 
     dom.exercisesEmpty.classList.add('hidden');
-    dom.exercisesList.innerHTML = filtered
-      .map((ex) => {
-        const count = getExerciseHistory(ex.id).length;
-        const subText = count > 0
-          ? `${count} ${pluralize(count, 'тренировка', 'тренировки', 'тренировок')}`
-          : 'Ещё не выполнялось';
+    const grouped = getExercisesGrouped(sourceList);
+    const blocks = [];
 
-        return `
-          <div class="exercise-row">
-            <button class="exercise-row-main" type="button" data-open-history="${escapeHtml(ex.id)}">
-              <span class="exercise-row-name">${escapeHtml(ex.name)}</span>
-              <span class="exercise-row-sub">${subText}</span>
-            </button>
-            <div class="exercise-row-actions">
-              <button class="icon-btn icon-btn-subtle" type="button" data-rename-exercise="${escapeHtml(ex.id)}" aria-label="Переименовать">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 20h9"></path>
-                  <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-                </svg>
-              </button>
-              <button class="icon-btn icon-btn-danger" type="button" data-delete-exercise="${escapeHtml(ex.id)}" aria-label="Удалить">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                  <path d="M10 11v6"></path>
-                  <path d="M14 11v6"></path>
-                </svg>
-              </button>
+    for (const group of MUSCLE_GROUPS) {
+      const items = grouped.get(group) || [];
+      if (isSearching && items.length === 0) continue;
+
+      const isOpen = isSearching ? true : state.expandedGroups.has(group);
+
+      const itemsHtml = items.length > 0
+        ? items
+            .map((ex) => {
+              const count = getExerciseHistory(ex.id).length;
+              const subText = count > 0
+                ? `${count} ${pluralize(count, 'тренировка', 'тренировки', 'тренировок')}`
+                : 'Ещё не выполнялось';
+
+              return `
+                <div class="exercise-row">
+                  <button class="exercise-row-main" type="button" data-open-history="${escapeHtml(ex.id)}">
+                    <span class="exercise-row-name">${escapeHtml(ex.name)}</span>
+                    <span class="exercise-row-sub">${subText}</span>
+                  </button>
+                  <div class="exercise-row-actions">
+                    <button class="icon-btn icon-btn-subtle" type="button" data-edit-exercise="${escapeHtml(ex.id)}" aria-label="Редактировать">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 20h9"></path>
+                        <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                      </svg>
+                    </button>
+                    <button class="icon-btn icon-btn-danger" type="button" data-delete-exercise="${escapeHtml(ex.id)}" aria-label="Удалить">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                        <path d="M10 11v6"></path>
+                        <path d="M14 11v6"></path>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')
+        : '<p class="group-empty-note">В этой группе пока нет упражнений</p>';
+
+      blocks.push(`
+        <div class="group-accordion ${isOpen ? 'open' : ''}" data-group-name="${escapeHtml(group)}">
+          <button class="group-accordion-header" type="button" data-toggle-group="${escapeHtml(group)}">
+            <div class="group-accordion-left">
+              <svg class="group-accordion-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+              <span class="group-accordion-title">${escapeHtml(group)}</span>
             </div>
+            <span class="group-accordion-count">(${items.length})</span>
+          </button>
+          <div class="group-accordion-body">
+            ${itemsHtml}
+            <button class="btn group-add-btn btn-block" type="button" data-add-to-group="${escapeHtml(group)}">
+              + Добавить в эту группу
+            </button>
           </div>
-        `;
-      })
-      .join('');
+        </div>
+      `);
+    }
+
+    dom.exercisesList.innerHTML = blocks.join('');
   }
 
   // === Рендер 3: Редактор тренировки ===
@@ -721,20 +866,43 @@
     navigate('editor');
   }
 
+  function openEditorWithCopiedWorkout(workout) {
+    const clonedExercises = cloneExercisesForEditor(workout.exercises);
+    state.editor = {
+      id: null,
+      date: getTodayISO(),
+      title: workout.title || '',
+      exercises: clonedExercises,
+    };
+    state.expandedUids = new Set(clonedExercises.length > 0 ? [clonedExercises[0].uid] : []);
+    saveDraft();
+    navigate('editor');
+    showToast('Тренировка скопирована');
+  }
+
+  function applyCopiedWorkoutToCurrentEditor(workout) {
+    if (!state.editor || !workout) return;
+    const keepDate = dom.editorDate.value || state.editor.date || getTodayISO();
+    const clonedExercises = cloneExercisesForEditor(workout.exercises);
+
+    state.editor.id = null;
+    state.editor.date = keepDate;
+    state.editor.title = workout.title || '';
+    state.editor.exercises = clonedExercises;
+    state.expandedUids = new Set(clonedExercises.length > 0 ? [clonedExercises[0].uid] : []);
+
+    saveDraft();
+    renderEditor();
+    haptic('success');
+    showToast('Тренировка скопирована');
+  }
+
   function hydrateEditorState(source) {
     return {
       id: source.id || null,
       date: source.date || getTodayISO(),
       title: source.title || '',
-      exercises: (source.exercises || []).map((ex) => ({
-        uid: generateId('we'),
-        exerciseId: ex.exerciseId,
-        exerciseName: resolveExerciseInfo(ex).name,
-        sets: (ex.sets || []).map((s) => ({
-          weight: s.weight ?? '',
-          reps: s.reps ?? '',
-        })),
-      })),
+      exercises: cloneExercisesForEditor(source.exercises),
     };
   }
 
@@ -742,6 +910,9 @@
     if (!state.editor) return;
     dom.editorDate.value = state.editor.date;
     dom.editorTitle.value = state.editor.title;
+
+    // Кнопка копирования прошлой тренировки отображается при создании новой тренировки
+    dom.copyWorkoutBtn.classList.toggle('hidden', Boolean(state.editor.id));
 
     if (state.editor.exercises.length === 0) {
       dom.editorExercises.innerHTML = '';
@@ -954,10 +1125,24 @@
     syncTelegramButtons();
   }
 
-  // Модалка выбора упражнения
+  // Модалка копирования прошлой тренировки
+  function openCopyWorkoutModal() {
+    const sorted = getSortedWorkouts();
+    if (sorted.length === 0) {
+      dom.copyWorkoutList.innerHTML = '<div class="picker-empty">Сохранённых тренировок пока нет.</div>';
+    } else {
+      dom.copyWorkoutList.innerHTML = sorted
+        .map((w) => renderWorkoutCardHtml(w, 'data-copy-workout-id'))
+        .join('');
+    }
+    openModal('modal-copy-workout');
+  }
+
+  // Модалка выбора упражнения (сгруппировано по мышечным группам)
   function openExercisePicker() {
     state.pickerSearch = '';
     dom.pickerSearch.value = '';
+    populateMuscleGroupSelect(dom.pickerCreateGroup, DEFAULT_MUSCLE_GROUP);
     renderPickerList();
     openModal('modal-picker');
     setTimeout(() => dom.pickerSearch.focus(), 120);
@@ -966,36 +1151,67 @@
   function renderPickerList() {
     const q = state.pickerSearch.trim();
     const qLower = q.toLowerCase();
-    const filtered = state.exercises.filter((ex) => ex.name.toLowerCase().includes(qLower));
+    const isSearching = qLower.length > 0;
+    const filtered = isSearching
+      ? state.exercises.filter((ex) => ex.name.toLowerCase().includes(qLower))
+      : state.exercises;
     const exactExists = state.exercises.some((ex) => ex.name.toLowerCase() === qLower);
 
     if (q && !exactExists) {
       dom.pickerCreateBtn.textContent = `+ Создать и добавить «${q}»`;
-      dom.pickerCreateBtn.classList.remove('hidden');
+      dom.pickerCreateWrap.classList.remove('hidden');
     } else {
-      dom.pickerCreateBtn.classList.add('hidden');
+      dom.pickerCreateWrap.classList.add('hidden');
     }
 
     if (filtered.length === 0) {
       dom.pickerList.innerHTML = `<div class="picker-empty">${
-        q ? 'Совпадений нет — нажмите кнопку выше, чтобы создать.' : 'Справочник пуст. Введите название нового упражнения.'
+        q ? 'Совпадений нет — выберите группу и нажмите кнопку выше.' : 'Справочник пуст. Введите название нового упражнения.'
       }</div>`;
       return;
     }
 
-    dom.pickerList.innerHTML = filtered
-      .map(
-        (ex) => `
-          <button class="picker-item" type="button" data-pick-exercise="${escapeHtml(ex.id)}">
-            <span>${escapeHtml(ex.name)}</span>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
+    const grouped = getExercisesGrouped(filtered);
+    const blocks = [];
+
+    for (const group of MUSCLE_GROUPS) {
+      const items = grouped.get(group) || [];
+      if (items.length === 0) continue;
+
+      const isOpen = isSearching ? true : state.expandedPickerGroups.has(group);
+      const itemsHtml = items
+        .map(
+          (ex) => `
+            <button class="picker-item" type="button" data-pick-exercise="${escapeHtml(ex.id)}">
+              <span>${escapeHtml(ex.name)}</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+          `
+        )
+        .join('');
+
+      blocks.push(`
+        <div class="group-accordion ${isOpen ? 'open' : ''}" data-picker-group-name="${escapeHtml(group)}">
+          <button class="group-accordion-header" type="button" data-toggle-picker-group="${escapeHtml(group)}">
+            <div class="group-accordion-left">
+              <svg class="group-accordion-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+              <span class="group-accordion-title">${escapeHtml(group)}</span>
+            </div>
+            <span class="group-accordion-count">(${items.length})</span>
           </button>
-        `
-      )
-      .join('');
+          <div class="group-accordion-body">
+            ${itemsHtml}
+          </div>
+        </div>
+      `);
+    }
+
+    dom.pickerList.innerHTML = blocks.join('');
   }
 
   // Модалка истории упражнения
@@ -1035,34 +1251,46 @@
     openModal('modal-history');
   }
 
-  // Универсальный диалог (Confirm / Prompt)
+  // Универсальные диалоги
   function openConfirmDialog({ title, message = '', confirmText = 'ОК', danger = false }) {
     return new Promise((resolve) => {
+      state.dialogMode = 'confirm';
       state.dialogResolve = resolve;
       dom.dialogTitle.textContent = title;
       dom.dialogMessage.textContent = message;
       dom.dialogMessage.classList.toggle('hidden', !message);
       dom.dialogInputWrap.classList.add('hidden');
+      dom.dialogSelectWrap.classList.add('hidden');
       dom.dialogConfirm.textContent = confirmText;
       dom.dialogConfirm.className = `btn ${danger ? 'btn-danger-solid' : 'btn-primary'}`;
       openModal('modal-dialog');
     });
   }
 
-  function openPromptDialog({ title, placeholder = '', defaultValue = '', confirmText = 'Сохранить' }) {
+  function openExerciseDialog({
+    title,
+    placeholder = 'Например: Жим лёжа',
+    defaultName = '',
+    defaultGroup = DEFAULT_MUSCLE_GROUP,
+    confirmText = 'Сохранить',
+  }) {
     return new Promise((resolve) => {
+      state.dialogMode = 'exercise';
       state.dialogResolve = resolve;
       dom.dialogTitle.textContent = title;
       dom.dialogMessage.classList.add('hidden');
       dom.dialogInputWrap.classList.remove('hidden');
+      dom.dialogInputLabel.classList.remove('hidden');
       dom.dialogInput.placeholder = placeholder;
-      dom.dialogInput.value = defaultValue;
+      dom.dialogInput.value = defaultName;
+      dom.dialogSelectWrap.classList.remove('hidden');
+      populateMuscleGroupSelect(dom.dialogSelect, defaultGroup);
       dom.dialogConfirm.textContent = confirmText;
       dom.dialogConfirm.className = 'btn btn-primary';
       openModal('modal-dialog');
       setTimeout(() => {
         dom.dialogInput.focus();
-        dom.dialogInput.select();
+        if (defaultName) dom.dialogInput.select();
       }, 80);
     });
   }
@@ -1122,31 +1350,56 @@
       navigate('detail');
     });
 
-    // Упражнения: поиск и добавление
+    // Упражнения: поиск и общее добавление
     dom.exerciseSearch.addEventListener('input', (e) => {
       state.exerciseSearch = e.target.value;
       renderExercises();
     });
 
-    const handleAddExerciseClick = async () => {
+    const handleAddExerciseClick = async (defaultGroup = DEFAULT_MUSCLE_GROUP) => {
       haptic('light');
-      const name = await openPromptDialog({
+      const result = await openExerciseDialog({
         title: 'Новое упражнение',
         placeholder: 'Например: Жим лёжа',
+        defaultGroup,
         confirmText: 'Добавить',
       });
-      if (!name || !name.trim()) return;
-      createExerciseInDirectory(name);
+      if (!result || !result.name || !result.name.trim()) return;
+      const created = createExerciseInDirectory(result.name, result.muscleGroup);
+      if (created) {
+        state.expandedGroups.add(normalizeMuscleGroup(created.muscleGroup));
+      }
       renderExercises();
       haptic('success');
       showToast('Упражнение добавлено');
     };
 
-    dom.addExerciseBtn.addEventListener('click', handleAddExerciseClick);
-    dom.emptyAddExerciseBtn.addEventListener('click', handleAddExerciseClick);
+    dom.addExerciseBtn.addEventListener('click', () => handleAddExerciseClick(DEFAULT_MUSCLE_GROUP));
+    dom.emptyAddExerciseBtn.addEventListener('click', () => handleAddExerciseClick(DEFAULT_MUSCLE_GROUP));
 
-    // Упражнения: история, переименование, удаление
+    // Упражнения: аккордеоны групп, добавление в группу, история, редактирование, удаление
     dom.exercisesList.addEventListener('click', async (e) => {
+      const toggleGroupBtn = e.target.closest('[data-toggle-group]');
+      if (toggleGroupBtn) {
+        if (state.exerciseSearch.trim().length > 0) return;
+        const group = toggleGroupBtn.dataset.toggleGroup;
+        if (state.expandedGroups.has(group)) {
+          state.expandedGroups.delete(group);
+        } else {
+          state.expandedGroups.add(group);
+        }
+        const acc = toggleGroupBtn.closest('.group-accordion');
+        if (acc) acc.classList.toggle('open', state.expandedGroups.has(group));
+        haptic('selection');
+        return;
+      }
+
+      const addToGroupBtn = e.target.closest('[data-add-to-group]');
+      if (addToGroupBtn) {
+        handleAddExerciseClick(addToGroupBtn.dataset.addToGroup);
+        return;
+      }
+
       const historyBtn = e.target.closest('[data-open-history]');
       if (historyBtn) {
         haptic('light');
@@ -1154,22 +1407,25 @@
         return;
       }
 
-      const renameBtn = e.target.closest('[data-rename-exercise]');
-      if (renameBtn) {
-        const id = renameBtn.dataset.renameExercise;
+      const editBtn = e.target.closest('[data-edit-exercise]');
+      if (editBtn) {
+        const id = editBtn.dataset.editExercise;
         const ex = getExerciseById(id);
         if (!ex) return;
         haptic('light');
-        const newName = await openPromptDialog({
-          title: 'Переименовать',
-          defaultValue: ex.name,
+        const result = await openExerciseDialog({
+          title: 'Редактировать упражнение',
+          defaultName: ex.name,
+          defaultGroup: ex.muscleGroup,
           confirmText: 'Сохранить',
         });
-        if (!newName || !newName.trim() || newName.trim() === ex.name) return;
-        renameExerciseInDirectory(id, newName);
+        if (!result || !result.name || !result.name.trim()) return;
+        const updated = updateExerciseInDirectory(id, result.name, result.muscleGroup);
+        if (!updated) return;
+        state.expandedGroups.add(normalizeMuscleGroup(result.muscleGroup));
         renderExercises();
         haptic('success');
-        showToast('Название обновлено');
+        showToast('Упражнение обновлено');
         return;
       }
 
@@ -1193,7 +1449,7 @@
       }
     });
 
-    // Редактор: шапка (дата, название)
+    // Редактор: шапка (дата, название, копирование прошлой тренировки)
     dom.editorDate.addEventListener('change', (e) => {
       if (!state.editor) return;
       state.editor.date = e.target.value || getTodayISO();
@@ -1206,6 +1462,11 @@
       saveDraft();
     });
 
+    dom.copyWorkoutBtn.addEventListener('click', () => {
+      haptic('light');
+      openCopyWorkoutModal();
+    });
+
     dom.addWorkoutExerciseBtn.addEventListener('click', () => {
       haptic('light');
       openExercisePicker();
@@ -1213,11 +1474,32 @@
 
     dom.editorSaveBtn.addEventListener('click', saveCurrentWorkout);
 
+    // Модалка копирования: выбор прошлой тренировки
+    dom.copyWorkoutList.addEventListener('click', async (e) => {
+      const card = e.target.closest('[data-copy-workout-id]');
+      if (!card || !state.editor) return;
+      const sourceWorkout = state.workouts.find((w) => w.id === card.dataset.copyWorkoutId);
+      if (!sourceWorkout) return;
+
+      closeModal('modal-copy-workout');
+
+      if (state.editor.exercises.length > 0) {
+        const confirmed = await openConfirmDialog({
+          title: 'Заменить текущую тренировку?',
+          message: `Текущие упражнения будут заменены шаблоном «${sourceWorkout.title || 'Тренировка'}». Выбранная дата сохранится.`,
+          confirmText: 'Заменить',
+          danger: false,
+        });
+        if (!confirmed) return;
+      }
+
+      applyCopiedWorkoutToCurrentEditor(sourceWorkout);
+    });
+
     // Редактор: делегирование кликов внутри списка упражнений
     dom.editorExercises.addEventListener('click', (e) => {
       if (!state.editor) return;
 
-      // Сворачивание / разворачивание аккордеона
       const toggleBtn = e.target.closest('[data-toggle-accordion]');
       if (toggleBtn) {
         const uid = toggleBtn.dataset.toggleAccordion;
@@ -1232,7 +1514,6 @@
         return;
       }
 
-      // Кнопка «История» в шапке аккордеона
       const histBtn = e.target.closest('[data-editor-history]');
       if (histBtn) {
         haptic('light');
@@ -1240,7 +1521,6 @@
         return;
       }
 
-      // Удаление упражнения из тренировки
       const removeExBtn = e.target.closest('[data-remove-workout-ex]');
       if (removeExBtn) {
         const uid = removeExBtn.dataset.removeWorkoutEx;
@@ -1252,7 +1532,6 @@
         return;
       }
 
-      // Подстановка значений с прошлой тренировки
       const prevBtn = e.target.closest('[data-apply-prev]');
       if (prevBtn) {
         const uid = prevBtn.dataset.applyPrev;
@@ -1269,7 +1548,6 @@
         return;
       }
 
-      // Добавление подхода (копирует вес и повторения из предыдущего)
       const addSetBtn = e.target.closest('[data-add-set]');
       if (addSetBtn) {
         const uid = addSetBtn.dataset.addSet;
@@ -1287,7 +1565,6 @@
         return;
       }
 
-      // Удаление подхода
       const removeSetBtn = e.target.closest('[data-remove-set]');
       if (removeSetBtn) {
         const uid = removeSetBtn.dataset.removeSet;
@@ -1339,13 +1616,33 @@
     dom.pickerCreateBtn.addEventListener('click', () => {
       const name = state.pickerSearch.trim();
       if (!name) return;
-      const newEx = createExerciseInDirectory(name);
+      const group = normalizeMuscleGroup(dom.pickerCreateGroup.value);
+      const newEx = createExerciseInDirectory(name, group);
+      if (newEx) {
+        state.expandedPickerGroups.add(group);
+        state.expandedGroups.add(group);
+      }
       closeModal('modal-picker');
       addExerciseToEditor(newEx);
       showToast(`Создано «${newEx.name}»`);
     });
 
     dom.pickerList.addEventListener('click', (e) => {
+      const toggleGroupBtn = e.target.closest('[data-toggle-picker-group]');
+      if (toggleGroupBtn) {
+        if (state.pickerSearch.trim().length > 0) return;
+        const group = toggleGroupBtn.dataset.togglePickerGroup;
+        if (state.expandedPickerGroups.has(group)) {
+          state.expandedPickerGroups.delete(group);
+        } else {
+          state.expandedPickerGroups.add(group);
+        }
+        const acc = toggleGroupBtn.closest('.group-accordion');
+        if (acc) acc.classList.toggle('open', state.expandedPickerGroups.has(group));
+        haptic('selection');
+        return;
+      }
+
       const item = e.target.closest('[data-pick-exercise]');
       if (!item) return;
       const ex = getExerciseById(item.dataset.pickExercise);
@@ -1362,7 +1659,7 @@
       });
     });
 
-    [dom.modalPicker, dom.modalHistory, dom.modalDialog].forEach((overlay) => {
+    [dom.modalCopyWorkout, dom.modalPicker, dom.modalHistory, dom.modalDialog].forEach((overlay) => {
       overlay.addEventListener('click', (e) => {
         if (e.target === overlay) {
           closeModal(overlay.id);
@@ -1375,7 +1672,7 @@
       if (state.dialogResolve) {
         const resolve = state.dialogResolve;
         state.dialogResolve = null;
-        resolve(dom.dialogInputWrap.classList.contains('hidden') ? false : null);
+        resolve(state.dialogMode === 'confirm' ? false : null);
       }
       closeModal('modal-dialog');
     });
@@ -1384,8 +1681,16 @@
       if (state.dialogResolve) {
         const resolve = state.dialogResolve;
         state.dialogResolve = null;
-        const isPrompt = !dom.dialogInputWrap.classList.contains('hidden');
-        resolve(isPrompt ? dom.dialogInput.value : true);
+        if (state.dialogMode === 'exercise') {
+          resolve({
+            name: dom.dialogInput.value,
+            muscleGroup: normalizeMuscleGroup(dom.dialogSelect.value),
+          });
+        } else if (state.dialogMode === 'prompt') {
+          resolve(dom.dialogInput.value);
+        } else {
+          resolve(true);
+        }
       }
       closeModal('modal-dialog');
     };

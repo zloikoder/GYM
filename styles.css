@@ -76,7 +76,7 @@ button {
   -webkit-appearance: none;
 }
 
-/* Явные стили всех полей ввода для защиты от системных тем WebView */
+/* Явные стили всех полей ввода и селектов для защиты от системных тем WebView */
 input,
 textarea,
 select {
@@ -86,6 +86,26 @@ select {
   caret-color: var(--accent-hover);
   border: 1px solid var(--border);
   color-scheme: dark;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: var(--input-bg) !important;
+  color: #f5f5f7 !important;
+  -webkit-text-fill-color: #f5f5f7 !important;
+}
+
+select option {
+  background-color: #1f1f26 !important;
+  color: #f5f5f7 !important;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.92);
+  opacity: 0.85;
+  cursor: pointer;
 }
 
 input::placeholder,
@@ -279,6 +299,18 @@ select:focus {
   background-color: var(--accent-soft);
 }
 
+.btn-copy-trigger {
+  background-color: var(--accent-soft);
+  color: var(--accent-bright);
+  border: 1px solid var(--border-accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.btn-copy-trigger:active {
+  background-color: rgba(158, 27, 50, 0.28);
+}
+
 .btn-danger {
   background-color: var(--destructive-soft);
   color: var(--destructive);
@@ -360,6 +392,15 @@ select:focus {
   box-shadow: 0 0 0 2px rgba(158, 27, 50, 0.28);
 }
 
+.select-input {
+  padding-right: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23e04862' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  cursor: pointer;
+}
+
 /* === Карточки === */
 .card {
   background-color: var(--surface);
@@ -414,7 +455,8 @@ select:focus {
 }
 
 /* === Экран «Календарь» === */
-.workouts-list {
+.workouts-list,
+.copy-workout-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -434,10 +476,14 @@ select:focus {
   transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
+.copy-workout-list .workout-card {
+  background-color: var(--surface-elevated);
+}
+
 .workout-card:active {
   transform: scale(0.985);
   border-color: var(--border-accent);
-  background-color: var(--surface-elevated);
+  background-color: var(--accent-soft);
 }
 
 .workout-card-top {
@@ -607,12 +653,18 @@ select:focus {
 }
 
 .detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.detail-actions-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 
-/* === Экран «Упражнения» === */
+/* === Экран «Упражнения» и группировка по мышечным группам === */
 .search-row {
   display: flex;
   align-items: center;
@@ -638,10 +690,107 @@ select:focus {
   padding-left: 38px;
 }
 
-.exercises-list {
+.group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.group-accordion {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.group-accordion.open {
+  border-color: var(--border-accent);
+}
+
+.group-accordion-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px;
+  background-color: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.group-accordion-header:active {
+  background-color: var(--surface-elevated);
+}
+
+.group-accordion-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.group-accordion-chevron {
+  color: var(--hint);
+  flex-shrink: 0;
+  transition: transform 0.2s ease, color 0.15s ease;
+}
+
+.group-accordion.open .group-accordion-chevron {
+  transform: rotate(180deg);
+  color: var(--accent-bright);
+}
+
+.group-accordion-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.group-accordion-count {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hint);
+}
+
+.group-accordion.open .group-accordion-count {
+  color: var(--accent-bright);
+}
+
+.group-accordion-body {
+  display: none;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  background-color: var(--bg-alt);
+}
+
+.group-accordion.open .group-accordion-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.group-empty-note {
+  margin: 2px 0;
+  font-size: 13px;
+  color: var(--hint);
+  text-align: center;
+  padding: 6px 0;
+}
+
+.group-add-btn {
+  min-height: 40px;
+  font-size: 13px;
+  margin-top: 2px;
+  background-color: var(--accent-soft);
+  color: var(--accent-bright);
+  border: 1px dashed var(--accent-hover);
+}
+
+.group-add-btn:active {
+  background-color: rgba(158, 27, 50, 0.28);
 }
 
 .exercise-row {
@@ -650,15 +799,15 @@ select:focus {
   gap: 8px;
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 6px 6px 6px 14px;
+  border-radius: var(--radius-sm);
+  padding: 5px 6px 5px 12px;
 }
 
 .exercise-row-main {
   flex: 1;
   min-width: 0;
   text-align: left;
-  padding: 8px 0;
+  padding: 7px 0;
   background-color: transparent;
   color: var(--text);
 }
@@ -711,7 +860,7 @@ select:focus {
   margin-bottom: 14px;
 }
 
-/* Аккордеон упражнения */
+/* Аккордеон упражнения в редакторе тренировки */
 .accordion {
   background-color: var(--surface);
   border: 1px solid var(--border);
@@ -1037,20 +1186,24 @@ select:focus {
   gap: 10px;
 }
 
+.picker-create-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-alt);
+  border: 1px solid var(--border-accent);
+}
+
 .picker-create-btn {
   min-height: 44px;
   font-size: 14px;
 }
 
-.picker-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .picker-item {
   width: 100%;
-  min-height: 48px;
+  min-height: 46px;
   padding: 10px 14px;
   text-align: left;
   border-radius: var(--radius-sm);
@@ -1155,6 +1308,16 @@ select:focus {
 }
 
 .dialog-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.dialog-select-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin-bottom: 16px;
 }
 
@@ -1162,6 +1325,7 @@ select:focus {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+  margin-top: 6px;
 }
 
 /* Тост */
