@@ -2,7 +2,7 @@
   'use strict';
 
   // === Версия приложения ===
-  const APP_VERSION = 'v1.3';
+  const APP_VERSION = 'v1.4';
 
   // === Базовые мышечные группы ===
   const MUSCLE_GROUPS = [
@@ -33,6 +33,32 @@
     'Декабрь',
   ];
 
+  const MONTH_SHORT_NAMES = [
+    'Янв',
+    'Фев',
+    'Мар',
+    'Апр',
+    'Май',
+    'Июн',
+    'Июл',
+    'Авг',
+    'Сен',
+    'Окт',
+    'Ноя',
+    'Дек',
+  ];
+
+  const NUMPAD_FIELD_META = {
+    weight: { label: 'Вес (кг)', allowDecimal: true },
+    reps: { label: 'Повторения', allowDecimal: false },
+    duration: { label: 'Время (мин)', allowDecimal: true },
+    incline: { label: 'Наклон (%)', allowDecimal: true },
+    speed: { label: 'Скорость (км/ч)', allowDecimal: true },
+  };
+  const NUMPAD_MAX_LENGTH = 8;
+  const BACKSPACE_HOLD_DELAY_MS = 350;
+  const BACKSPACE_REPEAT_MS = 75;
+
   // === Фиксированные цвета для системной обвязки Telegram ===
   const THEME_COLORS = {
     BG: '#0a0a0c',
@@ -51,6 +77,8 @@
   // === Пороги свайпов ===
   const SWIPE_MIN_DISTANCE = 60;
   const SWIPE_HORIZONTAL_RATIO = 1.5;
+  const MONTH_SWIPE_MIN_DISTANCE = 45;
+  const MONTH_SWIPE_RATIO = 1.3;
   const MODAL_CLOSE_ANIM_MS = 180;
 
   // === Инициализация Telegram WebApp SDK ===
@@ -75,6 +103,13 @@
     datePickerYear: nowInit.getFullYear(),
     datePickerMonth: nowInit.getMonth(),
     datePickerSelected: getTodayISO(),
+    monthPicker: {
+      target: 'summary', // 'summary' | 'datePicker'
+      year: nowInit.getFullYear(),
+      selectedYear: nowInit.getFullYear(),
+      selectedMonth: nowInit.getMonth(),
+    },
+    numpad: null, // { uid, setIndex, field, allowDecimal, inputEl }
     editor: null, // { id, date, title, exercises: [{ uid, exerciseId, exerciseName, muscleGroup, sets: [...] }] }
     expandedUids: new Set(),
     expandedGroups: new Set(),
@@ -88,6 +123,8 @@
   const modalCloseTimers = new Map();
   let swipeState = null;
   let lastSwipeTimestamp = 0;
+  let backspaceDelayTimer = null;
+  let backspaceRepeatTimer = null;
 
   // === Кэш DOM-элементов ===
   const dom = {
@@ -110,6 +147,7 @@
     draftBannerText: document.getElementById('draft-banner-text'),
     draftResumeBtn: document.getElementById('draft-resume-btn'),
     draftDiscardBtn: document.getElementById('draft-discard-btn'),
+    monthSummaryCard: document.getElementById('month-summary-card'),
     summaryPrevMonth: document.getElementById('summary-prev-month'),
     summaryNextMonth: document.getElementById('summary-next-month'),
     summaryMonthLabel: document.getElementById('summary-month-label'),
@@ -185,11 +223,30 @@
 
     // Кастомный календарь выбора даты
     modalDatePicker: document.getElementById('modal-date-picker'),
+    calendarModalBox: document.getElementById('calendar-modal-box'),
+    calSwipeArea: document.getElementById('cal-swipe-area'),
     calPrevMonth: document.getElementById('cal-prev-month'),
     calNextMonth: document.getElementById('cal-next-month'),
     calMonthLabel: document.getElementById('cal-month-label'),
     calDaysGrid: document.getElementById('cal-days-grid'),
     calTodayBtn: document.getElementById('cal-today-btn'),
+
+    // Быстрый выбор месяца и года
+    modalMonthPicker: document.getElementById('modal-month-picker'),
+    mpPrevYear: document.getElementById('mp-prev-year'),
+    mpNextYear: document.getElementById('mp-next-year'),
+    mpYearLabel: document.getElementById('mp-year-label'),
+    mpMonthsGrid: document.getElementById('mp-months-grid'),
+
+    // Кастомный нумпад
+    modalNumpad: document.getElementById('modal-numpad'),
+    numpadFieldLabel: document.getElementById('numpad-field-label'),
+    numpadContextLabel: document.getElementById('numpad-context-label'),
+    numpadValue: document.getElementById('numpad-value'),
+    numpadGrid: document.getElementById('numpad-grid'),
+    numpadDotBtn: document.getElementById('numpad-dot-btn'),
+    numpadBackspaceBtn: document.getElementById('numpad-backspace-btn'),
+    numpadDoneBtn: document.getElementById('numpad-done-btn'),
 
     toast: document.getElementById('toast'),
   };
@@ -900,7 +957,20 @@
     `;
   }
 
-  // === Рендер итогов месяца ===
+  // === Переключение и рендер итогов месяца ===
+  function changeSummaryMonth(delta) {
+    state.summaryMonth += delta;
+    if (state.summaryMonth < 0) {
+      state.summaryMonth = 11;
+      state.summaryYear -= 1;
+    } else if (state.summaryMonth > 11) {
+      state.summaryMonth = 0;
+      state.summaryYear += 1;
+    }
+    haptic('selection');
+    renderMonthSummary();
+  }
+
   function renderMonthSummary() {
     const stats = getMonthStats(state.summaryYear, state.summaryMonth);
     dom.summaryMonthLabel.textContent = `${MONTH_NAMES[state.summaryMonth]} ${state.summaryYear}`;
@@ -1449,7 +1519,8 @@
                     <input
                       class="input set-input"
                       type="text"
-                      inputmode="decimal"
+                      inputmode="none"
+                      readonly
                       placeholder="мин"
                       value="${escapeHtml(set.duration ?? '')}"
                       data-set-field="duration"
@@ -1460,7 +1531,8 @@
                     <input
                       class="input set-input"
                       type="text"
-                      inputmode="decimal"
+                      inputmode="none"
+                      readonly
                       placeholder="%"
                       value="${escapeHtml(set.incline ?? '')}"
                       data-set-field="incline"
@@ -1471,7 +1543,8 @@
                     <input
                       class="input set-input"
                       type="text"
-                      inputmode="decimal"
+                      inputmode="none"
+                      readonly
                       placeholder="км/ч"
                       value="${escapeHtml(set.speed ?? '')}"
                       data-set-field="speed"
@@ -1521,7 +1594,8 @@
                   <input
                     class="input set-input"
                     type="text"
-                    inputmode="decimal"
+                    inputmode="none"
+                    readonly
                     placeholder="кг"
                     value="${escapeHtml(set.weight ?? '')}"
                     data-set-field="weight"
@@ -1532,7 +1606,8 @@
                   <input
                     class="input set-input"
                     type="text"
-                    inputmode="numeric"
+                    inputmode="none"
+                    readonly
                     placeholder="повт."
                     value="${escapeHtml(set.reps ?? '')}"
                     data-set-field="reps"
@@ -1743,6 +1818,14 @@
     const el = document.getElementById(modalId);
     state.modalStack = state.modalStack.filter((id) => id !== modalId);
 
+    if (modalId === 'modal-numpad') {
+      stopBackspaceHold();
+      if (state.numpad && state.numpad.inputEl) {
+        state.numpad.inputEl.classList.remove('numpad-active');
+      }
+      state.numpad = null;
+    }
+
     if (modalId === 'modal-group-picker' && state.groupPickerResolve) {
       const resolve = state.groupPickerResolve;
       state.groupPickerResolve = null;
@@ -1769,6 +1852,160 @@
     }
 
     syncTelegramButtons();
+  }
+
+  // === Кастомная экранная клавиатура (нумпад) ===
+  function stopBackspaceHold() {
+    if (backspaceDelayTimer) {
+      clearTimeout(backspaceDelayTimer);
+      backspaceDelayTimer = null;
+    }
+    if (backspaceRepeatTimer) {
+      clearInterval(backspaceRepeatTimer);
+      backspaceRepeatTimer = null;
+    }
+    if (dom.numpadBackspaceBtn) {
+      dom.numpadBackspaceBtn.classList.remove('is-holding');
+    }
+  }
+
+  function getNumpadCurrentValue() {
+    if (!state.numpad || !state.editor) return '';
+    const exItem = state.editor.exercises.find((ex) => ex.uid === state.numpad.uid);
+    if (!exItem || !exItem.sets[state.numpad.setIndex]) return '';
+    return String(exItem.sets[state.numpad.setIndex][state.numpad.field] ?? '');
+  }
+
+  function setNumpadCurrentValue(newVal) {
+    if (!state.numpad || !state.editor) return;
+    const exItem = state.editor.exercises.find((ex) => ex.uid === state.numpad.uid);
+    if (!exItem || !exItem.sets[state.numpad.setIndex]) return;
+
+    exItem.sets[state.numpad.setIndex][state.numpad.field] = newVal;
+    if (state.numpad.inputEl) {
+      state.numpad.inputEl.value = newVal;
+    }
+    updateNumpadDisplay(newVal);
+    saveDraft();
+  }
+
+  function updateNumpadDisplay(val) {
+    const str = String(val ?? '');
+    if (str.length === 0) {
+      dom.numpadValue.textContent = '0';
+      dom.numpadValue.classList.add('is-empty');
+    } else {
+      dom.numpadValue.textContent = str;
+      dom.numpadValue.classList.remove('is-empty');
+    }
+  }
+
+  function openNumpadForInput(inputEl) {
+    if (!state.editor || !inputEl) return;
+    inputEl.blur();
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    const uid = inputEl.dataset.uid;
+    const setIndex = Number(inputEl.dataset.setIndex);
+    const field = inputEl.dataset.setField;
+    const meta = NUMPAD_FIELD_META[field];
+    if (!meta) return;
+
+    const exItem = state.editor.exercises.find((ex) => ex.uid === uid);
+    if (!exItem || !exItem.sets[setIndex]) return;
+
+    if (state.numpad && state.numpad.inputEl) {
+      state.numpad.inputEl.classList.remove('numpad-active');
+    }
+    stopBackspaceHold();
+
+    const info = resolveExerciseInfo(exItem);
+    state.numpad = {
+      uid,
+      setIndex,
+      field,
+      allowDecimal: meta.allowDecimal,
+      inputEl,
+    };
+
+    inputEl.classList.add('numpad-active');
+    dom.numpadFieldLabel.textContent = meta.label;
+    dom.numpadContextLabel.textContent = `${info.name} · Подход ${setIndex + 1}`;
+    dom.numpadDotBtn.disabled = !meta.allowDecimal;
+    dom.numpadDotBtn.classList.toggle('is-disabled', !meta.allowDecimal);
+
+    updateNumpadDisplay(exItem.sets[setIndex][field] ?? '');
+    haptic('light');
+    openModal('modal-numpad');
+  }
+
+  function appendNumpadDigit(digit) {
+    if (!state.numpad) return;
+    const current = getNumpadCurrentValue();
+    if (current.length >= NUMPAD_MAX_LENGTH) return;
+    setNumpadCurrentValue(current + digit);
+    haptic('light');
+  }
+
+  function appendNumpadDot() {
+    if (!state.numpad || !state.numpad.allowDecimal) return;
+    const current = getNumpadCurrentValue();
+    if (current.includes('.') || current.length >= NUMPAD_MAX_LENGTH) return;
+    const nextVal = current.length === 0 ? '0.' : `${current}.`;
+    setNumpadCurrentValue(nextVal);
+    haptic('light');
+  }
+
+  function applyNumpadBackspace(isRepeat = false) {
+    if (!state.numpad) {
+      stopBackspaceHold();
+      return;
+    }
+    const current = getNumpadCurrentValue();
+    if (current.length === 0) {
+      if (isRepeat) stopBackspaceHold();
+      return;
+    }
+    setNumpadCurrentValue(current.slice(0, -1));
+    haptic(isRepeat ? 'selection' : 'light');
+  }
+
+  // === Быстрый выбор месяца и года ===
+  function renderMonthPickerGrid() {
+    const mp = state.monthPicker;
+    dom.mpYearLabel.textContent = String(mp.year);
+
+    dom.mpMonthsGrid.innerHTML = MONTH_SHORT_NAMES
+      .map((shortName, idx) => {
+        const isActive = mp.year === mp.selectedYear && idx === mp.selectedMonth;
+        return `
+          <button
+            class="mp-month-btn ${isActive ? 'active' : ''}"
+            type="button"
+            data-mp-month="${idx}"
+            aria-label="${MONTH_NAMES[idx]} ${mp.year}"
+            aria-pressed="${isActive ? 'true' : 'false'}"
+          >
+            ${shortName}
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  function openMonthPickerModal(target) {
+    const year = target === 'datePicker' ? state.datePickerYear : state.summaryYear;
+    const month = target === 'datePicker' ? state.datePickerMonth : state.summaryMonth;
+    state.monthPicker = {
+      target,
+      year,
+      selectedYear: year,
+      selectedMonth: month,
+    };
+    renderMonthPickerGrid();
+    openModal('modal-month-picker');
   }
 
   // === Кастомный bottom sheet выбора мышечной группы ===
@@ -1802,6 +2039,19 @@
   }
 
   // === Кастомный календарь выбора даты ===
+  function changeDatePickerMonth(delta) {
+    state.datePickerMonth += delta;
+    if (state.datePickerMonth < 0) {
+      state.datePickerMonth = 11;
+      state.datePickerYear -= 1;
+    } else if (state.datePickerMonth > 11) {
+      state.datePickerMonth = 0;
+      state.datePickerYear += 1;
+    }
+    haptic('selection');
+    renderDatePickerGrid();
+  }
+
   function renderDatePickerGrid() {
     const year = state.datePickerYear;
     const month = state.datePickerMonth;
@@ -2044,7 +2294,73 @@
     });
   }
 
-  // === Свайп-навигация ===
+  // === Свайп-навигация и изолированные свайпы месяцев ===
+  function bindHorizontalElementSwipe(element, { onSwipeLeft, onSwipeRight, isAllowed }) {
+    if (!element) return;
+    let localSwipe = null;
+
+    element.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) {
+        localSwipe = null;
+        return;
+      }
+      if (isAllowed && !isAllowed()) {
+        localSwipe = null;
+        return;
+      }
+      e.stopPropagation();
+      const touch = e.touches[0];
+      localSwipe = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastX: touch.clientX,
+        lastY: touch.clientY,
+      };
+    }, { passive: true });
+
+    element.addEventListener('touchmove', (e) => {
+      if (!localSwipe || e.touches.length !== 1) return;
+      e.stopPropagation();
+      const touch = e.touches[0];
+      localSwipe.lastX = touch.clientX;
+      localSwipe.lastY = touch.clientY;
+    }, { passive: true });
+
+    element.addEventListener('touchcancel', (e) => {
+      e.stopPropagation();
+      localSwipe = null;
+    }, { passive: true });
+
+    element.addEventListener('touchend', (e) => {
+      if (!localSwipe) return;
+      e.stopPropagation();
+
+      const ctx = localSwipe;
+      localSwipe = null;
+
+      if (isAllowed && !isAllowed()) return;
+
+      const touch = e.changedTouches && e.changedTouches.length > 0 ? e.changedTouches[0] : null;
+      const endX = touch ? touch.clientX : ctx.lastX;
+      const endY = touch ? touch.clientY : ctx.lastY;
+      const dx = endX - ctx.startX;
+      const dy = endY - ctx.startY;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+
+      if (absDx <= MONTH_SWIPE_MIN_DISTANCE || absDx <= absDy * MONTH_SWIPE_RATIO) {
+        return;
+      }
+
+      lastSwipeTimestamp = Date.now();
+      if (dx < 0 && onSwipeLeft) {
+        onSwipeLeft();
+      } else if (dx > 0 && onSwipeRight) {
+        onSwipeRight();
+      }
+    }, { passive: true });
+  }
+
   function isInsideHorizontalScrollable(el) {
     let cur = el;
     while (cur && cur !== document.body && cur !== document.documentElement) {
@@ -2083,6 +2399,20 @@
       }
     }, true);
 
+    // Изолированный свайп месяцев по карточке «Итоги месяца»
+    bindHorizontalElementSwipe(dom.monthSummaryCard, {
+      isAllowed: () => state.screen === 'calendar' && !getTopModal(),
+      onSwipeLeft: () => changeSummaryMonth(1),
+      onSwipeRight: () => changeSummaryMonth(-1),
+    });
+
+    // Изолированный свайп месяцев внутри кастомной модалки выбора даты
+    bindHorizontalElementSwipe(dom.calSwipeArea, {
+      isAllowed: () => getTopModal() === 'modal-date-picker',
+      onSwipeLeft: () => changeDatePickerMonth(1),
+      onSwipeRight: () => changeDatePickerMonth(-1),
+    });
+
     document.addEventListener('touchstart', (e) => {
       if (e.touches.length !== 1) {
         swipeState = null;
@@ -2091,6 +2421,12 @@
 
       const target = e.target;
       if (!target || typeof target.closest !== 'function') {
+        swipeState = null;
+        return;
+      }
+
+      // Не перехватываем свайп внутри блока «Итоги месяца» и модалки календаря
+      if (target.closest('#month-summary-card, #cal-swipe-area')) {
         swipeState = null;
         return;
       }
@@ -2172,7 +2508,7 @@
         return;
       }
 
-      // Свайп между вкладками «Календарь» и «Упражнения» (работает в том числе по итогам месяца и карточкам)
+      // Свайп между вкладками «Календарь» и «Упражнения»
       if (ctx.startScreen === 'calendar' && dx < -SWIPE_MIN_DISTANCE) {
         lastSwipeTimestamp = Date.now();
         haptic('selection');
@@ -2195,18 +2531,24 @@
 
     // Автосохранение черновика при сворачивании / закрытии Mini App
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && state.screen === 'editor' && state.editor && !state.editor.id) {
-        syncEditorInputsToState();
-        saveDraft();
+      if (document.visibilityState === 'hidden') {
+        stopBackspaceHold();
+        if (state.screen === 'editor' && state.editor && !state.editor.id) {
+          syncEditorInputsToState();
+          saveDraft();
+        }
       }
     });
 
     window.addEventListener('pagehide', () => {
+      stopBackspaceHold();
       if (state.screen === 'editor' && state.editor && !state.editor.id) {
         syncEditorInputsToState();
         saveDraft();
       }
     });
+
+    window.addEventListener('blur', stopBackspaceHold);
 
     // Нижняя навигация
     dom.navItems.forEach((btn) => {
@@ -2221,25 +2563,12 @@
       });
     });
 
-    // Итоги месяца: переключение месяцев и открытие детализации
-    dom.summaryPrevMonth.addEventListener('click', () => {
-      state.summaryMonth -= 1;
-      if (state.summaryMonth < 0) {
-        state.summaryMonth = 11;
-        state.summaryYear -= 1;
-      }
-      haptic('selection');
-      renderMonthSummary();
-    });
-
-    dom.summaryNextMonth.addEventListener('click', () => {
-      state.summaryMonth += 1;
-      if (state.summaryMonth > 11) {
-        state.summaryMonth = 0;
-        state.summaryYear += 1;
-      }
-      haptic('selection');
-      renderMonthSummary();
+    // Итоги месяца: переключение месяцев, быстрый выбор месяца и детализация
+    dom.summaryPrevMonth.addEventListener('click', () => changeSummaryMonth(-1));
+    dom.summaryNextMonth.addEventListener('click', () => changeSummaryMonth(1));
+    dom.summaryMonthLabel.addEventListener('click', () => {
+      haptic('light');
+      openMonthPickerModal('summary');
     });
 
     dom.summaryWorkoutsBtn.addEventListener('click', () => {
@@ -2430,24 +2759,11 @@
     dom.editorSaveBtn.addEventListener('click', saveCurrentWorkout);
 
     // Кастомный календарь выбора даты
-    dom.calPrevMonth.addEventListener('click', () => {
-      state.datePickerMonth -= 1;
-      if (state.datePickerMonth < 0) {
-        state.datePickerMonth = 11;
-        state.datePickerYear -= 1;
-      }
-      haptic('selection');
-      renderDatePickerGrid();
-    });
-
-    dom.calNextMonth.addEventListener('click', () => {
-      state.datePickerMonth += 1;
-      if (state.datePickerMonth > 11) {
-        state.datePickerMonth = 0;
-        state.datePickerYear += 1;
-      }
-      haptic('selection');
-      renderDatePickerGrid();
+    dom.calPrevMonth.addEventListener('click', () => changeDatePickerMonth(-1));
+    dom.calNextMonth.addEventListener('click', () => changeDatePickerMonth(1));
+    dom.calMonthLabel.addEventListener('click', () => {
+      haptic('light');
+      openMonthPickerModal('datePicker');
     });
 
     dom.calDaysGrid.addEventListener('click', (e) => {
@@ -2458,6 +2774,102 @@
 
     dom.calTodayBtn.addEventListener('click', () => {
       applySelectedEditorDate(getTodayISO());
+    });
+
+    // Быстрый выбор месяца и года
+    dom.mpPrevYear.addEventListener('click', () => {
+      state.monthPicker.year -= 1;
+      haptic('selection');
+      renderMonthPickerGrid();
+    });
+
+    dom.mpNextYear.addEventListener('click', () => {
+      state.monthPicker.year += 1;
+      haptic('selection');
+      renderMonthPickerGrid();
+    });
+
+    dom.mpMonthsGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mp-month]');
+      if (!btn) return;
+      const monthIdx = Number(btn.dataset.mpMonth);
+      const year = state.monthPicker.year;
+
+      if (state.monthPicker.target === 'datePicker') {
+        state.datePickerYear = year;
+        state.datePickerMonth = monthIdx;
+        renderDatePickerGrid();
+      } else {
+        state.summaryYear = year;
+        state.summaryMonth = monthIdx;
+        renderMonthSummary();
+      }
+
+      haptic('selection');
+      closeModal('modal-month-picker');
+    });
+
+    // Кастомный нумпад: цифры, точка, Готово
+    dom.numpadGrid.addEventListener('click', (e) => {
+      const digitBtn = e.target.closest('[data-numpad-digit]');
+      if (digitBtn) {
+        appendNumpadDigit(digitBtn.dataset.numpadDigit);
+        return;
+      }
+
+      if (e.target.closest('[data-numpad-dot]')) {
+        appendNumpadDot();
+      }
+    });
+
+    // Backspace: одиночный тап + удержание (~350 мс) с непрерывным стиранием (~75 мс)
+    dom.numpadBackspaceBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    dom.numpadBackspaceBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      stopBackspaceHold();
+      dom.numpadBackspaceBtn.classList.add('is-holding');
+      applyNumpadBackspace(false);
+      backspaceDelayTimer = setTimeout(() => {
+        backspaceDelayTimer = null;
+        backspaceRepeatTimer = setInterval(() => {
+          applyNumpadBackspace(true);
+        }, BACKSPACE_REPEAT_MS);
+      }, BACKSPACE_HOLD_DELAY_MS);
+    });
+
+    ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach((evtName) => {
+      dom.numpadBackspaceBtn.addEventListener(evtName, stopBackspaceHold, { passive: true });
+    });
+
+    window.addEventListener('pointerup', stopBackspaceHold, { passive: true });
+    window.addEventListener('pointercancel', stopBackspaceHold, { passive: true });
+    window.addEventListener('touchend', stopBackspaceHold, { passive: true });
+    window.addEventListener('touchcancel', stopBackspaceHold, { passive: true });
+
+    dom.numpadDoneBtn.addEventListener('click', () => {
+      haptic('light');
+      closeModal('modal-numpad');
+    });
+
+    // Поддержка физической клавиатуры на ПК, когда открыт кастомный нумпад
+    document.addEventListener('keydown', (e) => {
+      if (getTopModal() !== 'modal-numpad' || !state.numpad) return;
+      if (e.key >= '0' && e.key <= '9') {
+        e.preventDefault();
+        appendNumpadDigit(e.key);
+      } else if (e.key === '.' || e.key === ',') {
+        e.preventDefault();
+        appendNumpadDot();
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        applyNumpadBackspace(false);
+      } else if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        closeModal('modal-numpad');
+      }
     });
 
     // Кастомный bottom sheet выбора мышечной группы
@@ -2517,9 +2929,24 @@
       applyCopiedWorkoutToCurrentEditor(sourceWorkout);
     });
 
+    // Блокируем появление нативной клавиатуры на числовых полях подходов
+    dom.editorExercises.addEventListener('focusin', (e) => {
+      const input = e.target.closest('[data-set-field]');
+      if (input) {
+        input.blur();
+      }
+    });
+
     // Редактор: делегирование кликов внутри списка упражнений
     dom.editorExercises.addEventListener('click', (e) => {
       if (!state.editor) return;
+
+      const setInput = e.target.closest('[data-set-field]');
+      if (setInput) {
+        e.preventDefault();
+        openNumpadForInput(setInput);
+        return;
+      }
 
       const toggleBtn = e.target.closest('[data-toggle-accordion]');
       if (toggleBtn) {
@@ -2623,31 +3050,6 @@
       }
     });
 
-    // Редактор: ввод значений подходов (без перерисовки DOM, чтобы не терять фокус)
-    dom.editorExercises.addEventListener('input', (e) => {
-      const input = e.target.closest('[data-set-field]');
-      if (!input || !state.editor) return;
-
-      const uid = input.dataset.uid;
-      const sIdx = Number(input.dataset.setIndex);
-      const field = input.dataset.setField;
-      const exItem = state.editor.exercises.find((ex) => ex.uid === uid);
-      if (!exItem || !exItem.sets[sIdx]) return;
-
-      if (field === 'weight' || field === 'duration' || field === 'incline' || field === 'speed') {
-        const cleaned = normalizeDecimalInput(input.value);
-        if (input.value !== cleaned && !input.value.endsWith(',')) {
-          input.value = cleaned;
-        }
-        exItem.sets[sIdx][field] = cleaned;
-      } else if (field === 'reps') {
-        const cleaned = normalizeRepsInput(input.value);
-        if (input.value !== cleaned) input.value = cleaned;
-        exItem.sets[sIdx].reps = cleaned;
-      }
-      saveDraft();
-    });
-
     // Модалка выбора упражнения
     dom.pickerSearch.addEventListener('input', (e) => {
       state.pickerSearch = e.target.value;
@@ -2708,6 +3110,8 @@
       dom.modalDialog,
       dom.modalGroupPicker,
       dom.modalDatePicker,
+      dom.modalMonthPicker,
+      dom.modalNumpad,
     ].forEach((overlay) => {
       overlay.addEventListener('click', (e) => {
         if (e.target === overlay) {

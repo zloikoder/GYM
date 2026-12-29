@@ -52,7 +52,7 @@
                   <polyline points="15 18 9 12 15 6"></polyline>
                 </svg>
               </button>
-              <span id="summary-month-label" class="month-label"></span>
+              <button id="summary-month-label" class="month-label month-label-btn" type="button" aria-label="Выбрать месяц и год" aria-haspopup="dialog"></button>
               <button id="summary-next-month" class="month-nav-btn" type="button" aria-label="Следующий месяц">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="9 18 15 12 9 6"></polyline>
@@ -360,7 +360,7 @@
 
   <!-- Модалка: кастомный календарь выбора даты -->
   <div id="modal-date-picker" class="modal-overlay modal-center modal-date-layer hidden" role="dialog" aria-modal="true" aria-labelledby="date-picker-title">
-    <div class="dialog-box calendar-modal-box">
+    <div id="calendar-modal-box" class="dialog-box calendar-modal-box">
       <div class="cal-modal-top">
         <h2 id="date-picker-title" class="dialog-title cal-modal-heading">Выбор даты</h2>
         <button class="icon-btn icon-btn-subtle" type="button" data-close-modal="modal-date-picker" aria-label="Закрыть">
@@ -370,32 +370,105 @@
           </svg>
         </button>
       </div>
-      <div class="cal-nav-row">
-        <button id="cal-prev-month" class="month-nav-btn" type="button" aria-label="Предыдущий месяц">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="15 18 9 12 15 6"></polyline>
-          </svg>
-        </button>
-        <span id="cal-month-label" class="cal-month-label"></span>
-        <button id="cal-next-month" class="month-nav-btn" type="button" aria-label="Следующий месяц">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 18 15 12 9 6"></polyline>
-          </svg>
-        </button>
+      <div id="cal-swipe-area" class="cal-swipe-area">
+        <div class="cal-nav-row">
+          <button id="cal-prev-month" class="month-nav-btn" type="button" aria-label="Предыдущий месяц">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <button id="cal-month-label" class="cal-month-label month-label-btn" type="button" aria-label="Выбрать месяц и год" aria-haspopup="dialog"></button>
+          <button id="cal-next-month" class="month-nav-btn" type="button" aria-label="Следующий месяц">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+        </div>
+        <div class="cal-weekdays">
+          <span>Пн</span>
+          <span>Вт</span>
+          <span>Ср</span>
+          <span>Чт</span>
+          <span>Пт</span>
+          <span>Сб</span>
+          <span>Вс</span>
+        </div>
+        <div id="cal-days-grid" class="cal-days-grid"></div>
       </div>
-      <div class="cal-weekdays">
-        <span>Пн</span>
-        <span>Вт</span>
-        <span>Ср</span>
-        <span>Чт</span>
-        <span>Пт</span>
-        <span>Сб</span>
-        <span>Вс</span>
-      </div>
-      <div id="cal-days-grid" class="cal-days-grid"></div>
       <div class="cal-actions">
         <button id="cal-cancel-btn" class="btn btn-cancel" type="button" data-close-modal="modal-date-picker">Отмена</button>
         <button id="cal-today-btn" class="btn btn-primary" type="button">Сегодня</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка (bottom sheet): быстрый выбор месяца и года -->
+  <div id="modal-month-picker" class="modal-overlay modal-top-layer hidden" role="dialog" aria-modal="true" aria-labelledby="month-picker-title">
+    <div class="modal-sheet month-picker-sheet">
+      <div class="modal-handle"></div>
+      <div class="modal-header">
+        <button class="back-btn" type="button" data-close-modal="modal-month-picker" aria-label="Назад">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Назад</span>
+        </button>
+        <h2 id="month-picker-title" class="modal-title">Выбор месяца</h2>
+      </div>
+      <div class="modal-body">
+        <div class="mp-year-row">
+          <button id="mp-prev-year" class="month-nav-btn" type="button" aria-label="Предыдущий год">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <span id="mp-year-label" class="mp-year-label"></span>
+          <button id="mp-next-year" class="month-nav-btn" type="button" aria-label="Следующий год">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+        </div>
+        <div id="mp-months-grid" class="mp-months-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка (bottom sheet): кастомный нумпад для ввода цифр -->
+  <div id="modal-numpad" class="modal-overlay modal-numpad-layer hidden" role="dialog" aria-modal="true" aria-labelledby="numpad-field-label">
+    <div class="modal-sheet numpad-sheet">
+      <div class="modal-handle"></div>
+      <div class="numpad-header">
+        <div class="numpad-meta">
+          <span id="numpad-field-label" class="numpad-field-label">Вес (кг)</span>
+          <span id="numpad-context-label" class="numpad-context-label"></span>
+        </div>
+        <div class="numpad-display" aria-live="polite">
+          <span id="numpad-value" class="numpad-value"></span><span class="numpad-cursor" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="numpad-body">
+        <div id="numpad-grid" class="numpad-grid">
+          <button class="numpad-key" type="button" data-numpad-digit="1">1</button>
+          <button class="numpad-key" type="button" data-numpad-digit="2">2</button>
+          <button class="numpad-key" type="button" data-numpad-digit="3">3</button>
+          <button class="numpad-key" type="button" data-numpad-digit="4">4</button>
+          <button class="numpad-key" type="button" data-numpad-digit="5">5</button>
+          <button class="numpad-key" type="button" data-numpad-digit="6">6</button>
+          <button class="numpad-key" type="button" data-numpad-digit="7">7</button>
+          <button class="numpad-key" type="button" data-numpad-digit="8">8</button>
+          <button class="numpad-key" type="button" data-numpad-digit="9">9</button>
+          <button id="numpad-dot-btn" class="numpad-key numpad-key-muted" type="button" data-numpad-dot aria-label="Десятичная точка">.</button>
+          <button class="numpad-key" type="button" data-numpad-digit="0">0</button>
+          <button id="numpad-backspace-btn" class="numpad-key numpad-key-backspace" type="button" aria-label="Удалить символ">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"></path>
+              <line x1="18" y1="9" x2="12" y2="15"></line>
+              <line x1="12" y1="9" x2="18" y2="15"></line>
+            </svg>
+          </button>
+        </div>
+        <button id="numpad-done-btn" class="btn btn-primary btn-block btn-lg numpad-done-btn" type="button">Готово</button>
       </div>
     </div>
   </div>
