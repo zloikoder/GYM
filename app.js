@@ -1,6 +1,17 @@
 (() => {
   'use strict';
 
+  // === Версия приложения ===
+  const APP_VERSION = 'v1.0';
+
+  // === Фиксированные цвета для системной обвязки Telegram ===
+  const THEME_COLORS = {
+    BG: '#0a0a0c',
+    HEADER: '#0f0f12',
+    ACCENT: '#9e1b32',
+    ACCENT_TEXT: '#f5f5f7',
+  };
+
   // === Ключи localStorage ===
   const STORAGE_KEYS = {
     EXERCISES: 'gym_tracker_exercises_v1',
@@ -35,6 +46,7 @@
     topbarRight: document.getElementById('topbar-right'),
     bottomNav: document.getElementById('bottom-nav'),
     navItems: document.querySelectorAll('.nav-item'),
+    versionEls: document.querySelectorAll('[data-app-version]'),
     screens: {
       calendar: document.getElementById('screen-calendar'),
       detail: document.getElementById('screen-detail'),
@@ -163,6 +175,12 @@
     }, 2200);
   }
 
+  function renderAppVersion() {
+    dom.versionEls.forEach((el) => {
+      el.textContent = APP_VERSION;
+    });
+  }
+
   // === Telegram WebApp API ===
   function haptic(type = 'light') {
     if (!tg || !tg.HapticFeedback) return;
@@ -179,47 +197,20 @@
     }
   }
 
-  function applyTelegramTheme() {
+  // Задаём фиксированные цвета системной шапки/фона Telegram под нашу тёмную палитру
+  function applyFixedTelegramChrome() {
     if (!tg) return;
-    const p = tg.themeParams || {};
-    const root = document.documentElement.style;
-
-    if (p.bg_color) root.setProperty('--bg', p.bg_color);
-    if (p.secondary_bg_color) root.setProperty('--surface', p.secondary_bg_color);
-    if (p.section_bg_color) root.setProperty('--surface', p.section_bg_color);
-    if (p.text_color) root.setProperty('--text', p.text_color);
-    if (p.hint_color) root.setProperty('--hint', p.hint_color);
-    if (p.button_color) {
-      root.setProperty('--accent', p.button_color);
-      root.setProperty('--accent-soft', hexToRgba(p.button_color, 0.16));
-    }
-    if (p.button_text_color) root.setProperty('--accent-text', p.button_text_color);
-    if (p.destructive_text_color) {
-      root.setProperty('--destructive', p.destructive_text_color);
-      root.setProperty('--destructive-soft', hexToRgba(p.destructive_text_color, 0.14));
-    }
-
-    // Подстраиваем elevated-поверхность и границы для светлой темы Telegram
-    if (tg.colorScheme === 'light') {
-      root.setProperty('--surface-elevated', '#eef1f6');
-      root.setProperty('--border', 'rgba(0, 0, 0, 0.08)');
-      if (!p.bg_color) root.setProperty('--bg', '#f5f6f8');
-      if (!p.secondary_bg_color && !p.section_bg_color) root.setProperty('--surface', '#ffffff');
-    }
-
     try {
-      if (p.bg_color && tg.setHeaderColor) tg.setHeaderColor(p.bg_color);
-      if (p.bg_color && tg.setBackgroundColor) tg.setBackgroundColor(p.bg_color);
+      if (typeof tg.setHeaderColor === 'function') {
+        tg.setHeaderColor(THEME_COLORS.HEADER);
+      }
+      if (typeof tg.setBackgroundColor === 'function') {
+        tg.setBackgroundColor(THEME_COLORS.BG);
+      }
+      if (typeof tg.setBottomBarColor === 'function') {
+        tg.setBottomBarColor(THEME_COLORS.HEADER);
+      }
     } catch (_) {}
-  }
-
-  function hexToRgba(hex, alpha) {
-    const clean = String(hex).replace('#', '');
-    if (clean.length !== 6) return `rgba(59, 130, 246, ${alpha})`;
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
   function initTelegram() {
@@ -227,8 +218,7 @@
     try {
       tg.ready();
       tg.expand();
-      applyTelegramTheme();
-      tg.onEvent('themeChanged', applyTelegramTheme);
+      applyFixedTelegramChrome();
       tg.BackButton.onClick(handleBackAction);
       tg.MainButton.onClick(saveCurrentWorkout);
     } catch (_) {}
@@ -237,7 +227,7 @@
   function syncTelegramButtons() {
     if (!tg) return;
 
-    // BackButton показываем при открытых модалках или вложенных экранах
+    // BackButton синхронизируем параллельно с видимой кнопкой «← Назад» в интерфейсе
     const shouldShowBack = Boolean(state.activeModal) || state.screen === 'detail' || state.screen === 'editor';
     try {
       if (shouldShowBack) {
@@ -251,7 +241,11 @@
     if (isTelegramEnv && state.screen === 'editor' && !state.activeModal) {
       dom.editorSaveWrap.classList.add('hidden');
       try {
-        tg.MainButton.setText('Сохранить тренировку');
+        tg.MainButton.setParams({
+          text: 'Сохранить тренировку',
+          color: THEME_COLORS.ACCENT,
+          text_color: THEME_COLORS.ACCENT_TEXT,
+        });
         tg.MainButton.show();
       } catch (_) {}
     } else {
@@ -471,16 +465,21 @@
     });
 
     if (targetScreen === 'calendar') {
-      dom.topbarTitle.textContent = 'Тренировки';
+      dom.topbarTitle.textContent = 'Календарь';
+      document.title = 'Календарь';
       renderCalendar();
     } else if (targetScreen === 'exercises') {
       dom.topbarTitle.textContent = 'Упражнения';
+      document.title = 'Упражнения';
       renderExercises();
     } else if (targetScreen === 'detail') {
       dom.topbarTitle.textContent = 'Тренировка';
+      document.title = 'Тренировка';
       renderWorkoutDetail();
     } else if (targetScreen === 'editor') {
-      dom.topbarTitle.textContent = state.editor && state.editor.id ? 'Редактирование' : 'Новая тренировка';
+      const editorHeading = state.editor && state.editor.id ? 'Редактирование' : 'Тренировка';
+      dom.topbarTitle.textContent = editorHeading;
+      document.title = editorHeading;
       renderEditor();
     }
 
@@ -508,7 +507,7 @@
     if (draft && ((draft.exercises && draft.exercises.length > 0) || (draft.title && draft.title.trim()))) {
       const titleText = draft.title && draft.title.trim() ? draft.title.trim() : 'Без названия';
       const exCount = (draft.exercises || []).length;
-      dom.draftBannerText.textContent = `${titleText} · ${exCount} ${pluralize(exCount, 'упр.', 'упр.', 'упр.')}`;
+      dom.draftBannerText.textContent = `${titleText} · ${exCount} упр.`;
       dom.draftBanner.classList.remove('hidden');
     } else {
       dom.draftBanner.classList.add('hidden');
@@ -1403,6 +1402,7 @@
   // === Запуск ===
   function init() {
     initTelegram();
+    renderAppVersion();
     loadStorage();
     bindEvents();
     navigate('calendar');
